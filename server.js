@@ -8,11 +8,9 @@ const path = require('node:path');
 const __nativeRequire = require;
 const __modules = Object.create(null);
 const __cache = Object.create(null);
-
 function __define(id, factory) {
   __modules[id] = factory;
 }
-
 function __require(id) {
   if (!id.startsWith('./')) return __nativeRequire(id);
   if (__cache[id]) return __cache[id].exports;
@@ -26,9 +24,7 @@ function __require(id) {
 }
 __define('./src/util', function (module, exports, require, __dirname) {
 'use strict';
-
 const crypto = require('node:crypto');
-
 class ApiError extends Error {
   constructor(status, code, message, extra) {
     super(message || code);
@@ -37,15 +33,12 @@ class ApiError extends Error {
     this.extra = extra || null;
   }
 }
-
 function randomId(bytes = 16) {
   return crypto.randomBytes(bytes).toString('hex');
 }
-
 function todayKey(date = new Date()) {
   return date.toISOString().slice(0, 10);
 }
-
 function weekKey(date = new Date()) {
   const d = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
   const dayNum = d.getUTCDay() || 7;
@@ -54,7 +47,6 @@ function weekKey(date = new Date()) {
   const week = Math.ceil(((d - yearStart) / 86400000 + 1) / 7);
   return `${d.getUTCFullYear()}-W${String(week).padStart(2, '0')}`;
 }
-
 function parseDuration(raw) {
   if (!raw) return null;
   const value = String(raw).trim().toLowerCase();
@@ -73,15 +65,12 @@ function parseDuration(raw) {
   };
   return n * table[unit];
 }
-
 function formatGold(n) {
   return String(Math.trunc(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 }
-
 function sanitizeText(raw, max = 200) {
   return String(raw == null ? '' : raw).replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max);
 }
-
 function tokenize(line) {
   const tokens = [];
   const re = /"([^"]*)"|'([^']*)'|(\S+)/g;
@@ -91,13 +80,11 @@ function tokenize(line) {
   }
   return tokens;
 }
-
 function clampInt(value, min, max, fallback = 0) {
   const n = Math.trunc(Number(value));
   if (!Number.isFinite(n)) return fallback;
   return Math.min(max, Math.max(min, n));
 }
-
 /** Weighted pick. entries: [{weight, ...}] */
 function weightedPick(entries, rng = Math.random) {
   const total = entries.reduce((sum, e) => sum + Math.max(0, e.weight), 0);
@@ -109,7 +96,6 @@ function weightedPick(entries, rng = Math.random) {
   }
   return entries[entries.length - 1];
 }
-
 module.exports = {
   ApiError,
   randomId,
@@ -122,18 +108,15 @@ module.exports = {
   clampInt,
   weightedPick,
 };
-
 });
 __define('./src/config', function (module, exports, require, __dirname) {
 'use strict';
-
 /**
  * Server-side game configuration.  This is the single source of truth for
  * skins, gold packs, event definitions and casino odds: the client downloads
  * it from /api/config at boot.  Change values here and every player gets them
  * on the next launch (an OTA patch is not even required).
  */
-
 const SKINS = [
   { id: 'default', name: 'Школьник', price: 0, preview: '🧑‍🎓', desc: 'Обычный пацан с рюкзаком' },
   { id: 'default_gold', name: 'Золотой школьник', price: 100, preview: '👑', desc: 'Школьник, но из золота' },
@@ -146,7 +129,6 @@ const SKINS = [
   { id: 'tomperl', name: 'Том Перл', price: 250, preview: '🍽️', desc: 'Без рубашки, с тарелкой' },
   { id: 'tomperl_gold', name: 'Золотой Том Перл', price: 550, preview: '🌟', desc: 'Том Перл из чистого золота' },
 ];
-
 const PACKS = [
   { amount: 100, label: '100' },
   { amount: 1000, label: '1.000' },
@@ -154,13 +136,11 @@ const PACKS = [
   { amount: 100000, label: '100.000' },
   { amount: 1000000, label: '1.000.000' },
 ];
-
 // Moderator can only use the two first packs, and only within these limits.
 const MODERATOR_PACK_LIMITS = {
   100: { per: 'day', count: 5 },
   1000: { per: 'week', count: 1 },
 };
-
 const EVENTS = [
   { id: 'gold2', kind: 'gold', mult: 2, name: 'x2 голда', emoji: '🪙', aliases: ['x2gold', 'goldx2', '2gold', 'gold2'] },
   { id: 'luck2', kind: 'luck', mult: 2, name: 'x2 удача', emoji: '🍀', aliases: ['x2luck', 'luckx2', '2luck', 'luck2'] },
@@ -175,7 +155,6 @@ const EVENTS = [
   { id: 'gold9999', kind: 'gold', mult: 9999, name: 'x9999 голда', emoji: '🪙', aliases: ['x9999gold', 'goldx9999', '9999gold', 'gold9999'] },
   { id: 'immunity', kind: 'immunity', mult: 1, name: 'Иммунитет', emoji: '🛡️', aliases: ['immunity', 'immune', 'иммунитет'] },
 ];
-
 const CASINO = {
   minBet: 1,
   maxBet: 50,
@@ -205,13 +184,11 @@ const CASINO = {
     ],
   },
 };
-
 const RANKS = {
   player: { label: 'Игрок', level: 0 },
   moderator: { label: 'Модератор', level: 1 },
   admin: { label: 'Админ', level: 2 },
 };
-
 const LIMITS = {
   moderatorEventMinutes: 10,
   moderatorEventsPerDay: 1,
@@ -220,23 +197,19 @@ const LIMITS = {
   minBet: CASINO.minBet,
   maxBet: CASINO.maxBet,
 };
-
 const EVENT_BY_ALIAS = new Map();
 for (const ev of EVENTS) {
   for (const alias of ev.aliases) EVENT_BY_ALIAS.set(alias.toLowerCase(), ev);
   EVENT_BY_ALIAS.set(ev.id.toLowerCase(), ev);
 }
-
 function normalizeEventName(raw) {
   if (!raw) return null;
   const key = String(raw).toLowerCase().replace(/[_\-\s]/g, '');
   return EVENT_BY_ALIAS.get(key) || null;
 }
-
 function findSkin(id) {
   return SKINS.find((s) => s.id === id) || null;
 }
-
 module.exports = {
   SKINS,
   PACKS,
@@ -248,19 +221,15 @@ module.exports = {
   normalizeEventName,
   findSkin,
 };
-
 });
 __define('./src/db', function (module, exports, require, __dirname) {
 'use strict';
-
 const fs = require('node:fs');
 const path = require('node:path');
-
 const DATA_DIR = process.env.DATA_DIR
   ? path.resolve(process.env.DATA_DIR)
   : path.join(__dirname, '..', 'data');
 const DB_FILE = path.join(DATA_DIR, 'db.json');
-
 function defaultDb() {
   return {
     version: 1,
@@ -273,7 +242,6 @@ function defaultDb() {
     meta: { version: '1.0.0', bootAt: Date.now() },
   };
 }
-
 function migrate(db) {
   const base = defaultDb();
   for (const key of Object.keys(base)) {
@@ -288,13 +256,17 @@ function migrate(db) {
     if (!Number.isFinite(user.kickSeq)) user.kickSeq = 0;
     if (!user.packs) user.packs = { day: '', daily: {}, week: '', weekly: {} };
     if (!user.casinoStreak || typeof user.casinoStreak !== 'object') user.casinoStreak = { roulette: 0, wheel: 0 };
+    if (typeof user.banCount !== 'number') user.banCount = 0;
+    if (!Array.isArray(user.banHistory)) user.banHistory = [];
+    if (typeof user.lastIp !== 'string') user.lastIp = '';
+    if (typeof user.country !== 'string') user.country = '';
+    if (typeof user.passwordChangedAt !== 'number') user.passwordChangedAt = 0;
     if (!Number.isFinite(user.bannedUntil)) user.bannedUntil = 0;
     if (typeof user.banReason !== 'string') user.banReason = '';
     if (!user.rank) user.rank = 'player';
   }
   return db;
 }
-
 function loadDb() {
   fs.mkdirSync(DATA_DIR, { recursive: true });
   if (!fs.existsSync(DB_FILE)) {
@@ -314,41 +286,34 @@ function loadDb() {
     return db;
   }
 }
-
 function saveDb(db) {
   fs.mkdirSync(DATA_DIR, { recursive: true });
   const tmp = `${DB_FILE}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(db, null, 2));
   fs.renameSync(tmp, DB_FILE);
 }
-
 module.exports = { loadDb, saveDb, DB_FILE, DATA_DIR };
-
 });
 __define('./src/accounts', function (module, exports, require, __dirname) {
 'use strict';
-
 const crypto = require('node:crypto');
 const { ApiError, randomId } = require('./src/util');
-
 const DEFAULT_SKINS = ['default'];
 const SCRYPT_KEYLEN = 64;
-
 function validatePassword(password) {
   const value = String(password == null ? '' : password);
   if (value.length < 4) throw new ApiError(400, 'bad_password', 'Пароль должен быть не короче 4 символов');
   if (value.length > 128) throw new ApiError(400, 'bad_password', 'Слишком длинный пароль');
   return value;
 }
-
 function setPassword(user, password) {
   const value = validatePassword(password);
   const salt = crypto.randomBytes(16).toString('hex');
   const hash = crypto.scryptSync(value, salt, SCRYPT_KEYLEN).toString('hex');
   user.passwordSalt = salt;
   user.passwordHash = hash;
+  user.passwordChangedAt = Date.now();
 }
-
 function verifyPassword(user, password) {
   if (!user || !user.passwordHash || !user.passwordSalt) return false;
   const value = String(password == null ? '' : password);
@@ -358,8 +323,6 @@ function verifyPassword(user, password) {
   if (hash.length !== expected.length) return false;
   return crypto.timingSafeEqual(hash, expected);
 }
-
-
 function generateHvid(db) {
   for (let attempt = 0; attempt < 500; attempt++) {
     const hvid = String(100000 + Math.floor(Math.random() * 900000));
@@ -367,7 +330,6 @@ function generateHvid(db) {
   }
   throw new ApiError(500, 'hvid_exhausted', 'Не удалось создать HVID');
 }
-
 function createUser(db, deviceId) {
   const hvid = generateHvid(db);
   const now = Date.now();
@@ -382,6 +344,11 @@ function createUser(db, deviceId) {
     skin: 'default',
     createdAt: now,
     lastSeen: now,
+    lastIp: '',
+    country: '',
+    banCount: 0,
+    banHistory: [],
+    passwordChangedAt: 0,
     bannedUntil: 0,
     banReason: '',
     kickSeq: 0,
@@ -393,7 +360,6 @@ function createUser(db, deviceId) {
   db.users[hvid] = user;
   return user;
 }
-
 function createSession(db, user) {
   const token = randomId(24);
   db.sessions[token] = {
@@ -403,7 +369,6 @@ function createSession(db, user) {
   };
   return token;
 }
-
 function publicProfile(user) {
   return {
     hvid: user.hvid,
@@ -419,13 +384,36 @@ function publicProfile(user) {
     hasPassword: Boolean(user.passwordHash),
   };
 }
-
 function getToken(req) {
   const header = req.headers.authorization || '';
   if (header.toLowerCase().startsWith('bearer ')) return header.slice(7).trim();
   return null;
 }
-
+function clientIp(req) {
+  const forwarded = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  return forwarded.replace(/^::ffff:/, '').slice(0, 64);
+}
+function socketIp(req) {
+  return String(req.socket?.remoteAddress || '').replace(/^::ffff:/, '').slice(0, 64);
+}
+function clientCountry(req) {
+  const header = req.headers['cf-ipcountry'] || req.headers['x-country-code'] || req.headers['x-vercel-ip-country'] || req.headers['x-geo-country'] || '';
+  return String(header).trim().toUpperCase().slice(0, 2);
+}
+function touchClient(user, req) {
+  if (!user) return;
+  const ip = clientIp(req);
+  if (ip) user.lastIp = ip;
+  else if (!user.lastIp) user.lastIp = socketIp(req);
+  const country = clientCountry(req);
+  if (country) user.country = country;
+}
+function randomPassword(length = 10) {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+  let out = '';
+  for (let i = 0; i < length; i++) out += alphabet[crypto.randomInt(alphabet.length)];
+  return out;
+}
 function resolveSession(db, req) {
   const token = getToken(req);
   if (!token) throw new ApiError(401, 'unauthorized', 'Нужен вход в аккаунт');
@@ -435,7 +423,6 @@ function resolveSession(db, req) {
   if (!user) throw new ApiError(401, 'unauthorized', 'Аккаунт не найден');
   return { token, session, user };
 }
-
 function checkBan(user) {
   if (user.bannedUntil && user.bannedUntil > Date.now()) {
     throw new ApiError(403, 'banned', 'Вы забанены', {
@@ -444,15 +431,14 @@ function checkBan(user) {
     });
   }
 }
-
 /** Auth for normal player endpoints. */
 function auth(db, req) {
   const result = resolveSession(db, req);
   checkBan(result.user);
   result.user.lastSeen = Date.now();
+  touchClient(result.user, req);
   return result;
 }
-
 /** Auth for admin/command endpoints. */
 function authStaff(db, req, minRank = 'moderator') {
   const result = auth(db, req);
@@ -462,13 +448,14 @@ function authStaff(db, req, minRank = 'moderator') {
   }
   return result;
 }
-
 module.exports = {
   DEFAULT_SKINS,
   generateHvid,
   createUser,
   createSession,
   publicProfile,
+  touchClient,
+  randomPassword,
   resolveSession,
   auth,
   authStaff,
@@ -477,14 +464,11 @@ module.exports = {
   setPassword,
   verifyPassword,
 };
-
 });
 __define('./src/http', function (module, exports, require, __dirname) {
 'use strict';
-
 const fs = require('node:fs');
 const path = require('node:path');
-
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -503,7 +487,6 @@ const MIME = {
   '.mp3': 'audio/mpeg',
   '.ogg': 'audio/ogg',
 };
-
 function sendJson(res, status, data) {
   const body = JSON.stringify(data);
   res.writeHead(status, {
@@ -513,12 +496,10 @@ function sendJson(res, status, data) {
   });
   res.end(body);
 }
-
 function sendText(res, status, text) {
   res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(text);
 }
-
 function readJson(req, limit = 64 * 1024) {
   return new Promise((resolve, reject) => {
     let size = 0;
@@ -543,7 +524,6 @@ function readJson(req, limit = 64 * 1024) {
     req.on('error', reject);
   });
 }
-
 function safeJoin(root, urlPath) {
   const decoded = decodeURIComponent(urlPath.split('?')[0]);
   const normalized = path.normalize(decoded).replace(/^(\.\.[/\\])+/, '');
@@ -552,7 +532,6 @@ function safeJoin(root, urlPath) {
   if (full !== root && !full.startsWith(prefix)) return null;
   return full;
 }
-
 function serveFile(req, res, filePath) {
   let stat;
   try {
@@ -561,7 +540,6 @@ function serveFile(req, res, filePath) {
     return false;
   }
   if (!stat.isFile()) return false;
-
   const ext = path.extname(filePath).toLowerCase();
   const type = MIME[ext] || 'application/octet-stream';
   const noCache = ['.html', '.js', '.css', '.webmanifest', '.json'].includes(ext);
@@ -575,36 +553,29 @@ function serveFile(req, res, filePath) {
   fs.createReadStream(filePath).pipe(res);
   return true;
 }
-
 /** Serves public/ and falls back to index.html for SPA routes. */
 function serveStatic(req, res, root, urlPath) {
   if (req.method !== 'GET' && req.method !== 'HEAD') return false;
   const clean = urlPath === '/' ? '/index.html' : urlPath;
   const filePath = safeJoin(root, clean);
   if (filePath && serveFile(req, res, filePath)) return true;
-
   // SPA fallback only for extension-less paths.
   if (!path.extname(clean)) {
     return serveFile(req, res, path.join(root, 'index.html'));
   }
   return false;
 }
-
 module.exports = { sendJson, sendText, readJson, serveStatic, serveFile, MIME };
-
 });
 __define('./src/events', function (module, exports, require, __dirname) {
 'use strict';
-
 const { ApiError, todayKey, randomId, clampInt } = require('./src/util');
 const { LIMITS, normalizeEventName } = require('./src/config');
-
 function pruneEvents(db, now = Date.now()) {
   const before = db.events.length;
   db.events = db.events.filter((event) => event.endsAt > now);
   return db.events.length !== before;
 }
-
 function visibleEvents(db, user, now = Date.now()) {
   pruneEvents(db, now);
   return db.events.filter((event) => {
@@ -613,7 +584,6 @@ function visibleEvents(db, user, now = Date.now()) {
     return event.hvid === user.hvid;
   });
 }
-
 function modifiers(db, user, now = Date.now()) {
   const active = visibleEvents(db, user, now);
   let gold = 1;
@@ -628,20 +598,16 @@ function modifiers(db, user, now = Date.now()) {
   }
   return { gold, luck, snow, immunity, active };
 }
-
 function startEvent(db, actor, params) {
   const def = normalizeEventName(params.name);
   if (!def) throw new ApiError(400, 'bad_event', `Неизвестный эвент: ${params.name}`);
-
   const scope = params.scope === 'global' || params.scope === 'server' ? 'global' : 'local';
   let targetHvid = null;
-
   if (scope === 'local') {
     targetHvid = String(params.hvid || '').trim();
     if (!targetHvid) throw new ApiError(400, 'bad_hvid', 'Для локального эвента нужен HVID');
     if (!db.users[targetHvid]) throw new ApiError(404, 'no_user', 'Игрок с таким HVID не найден');
   }
-
   let minutes;
   if (actor.rank === 'admin') {
     minutes = clampInt(params.minutes, 1, LIMITS.adminEventMaxMinutes, 30);
@@ -657,10 +623,8 @@ function startEvent(db, actor, params) {
   } else {
     throw new ApiError(403, 'forbidden', 'Недостаточно прав');
   }
-
   const now = Date.now();
   const endsAt = now + minutes * 60000;
-
   // Replace an already running event of the same kind/scope/target.
   db.events = db.events.filter((event) => {
     if (event.name !== def.id) return true;
@@ -668,7 +632,6 @@ function startEvent(db, actor, params) {
     if (scope === 'local' && event.hvid !== targetHvid) return true;
     return false;
   });
-
   const event = {
     id: randomId(6),
     name: def.id,
@@ -686,19 +649,16 @@ function startEvent(db, actor, params) {
   db.events.push(event);
   return event;
 }
-
 function stopEvent(db, actor, params) {
   const def = normalizeEventName(params.name);
   if (!def) throw new ApiError(400, 'bad_event', `Неизвестный эвент: ${params.name}`);
   const scope = params.scope === 'global' || params.scope === 'server' ? 'global' : 'local';
   const targetHvid = scope === 'local' ? String(params.hvid || '').trim() : null;
-
   if (actor.rank !== 'admin') {
     if (scope !== 'local' || targetHvid !== actor.hvid) {
       throw new ApiError(403, 'forbidden', 'Модератор может останавливать только свои локальные эвенты');
     }
   }
-
   const before = db.events.length;
   db.events = db.events.filter((event) => {
     if (event.name !== def.id) return true;
@@ -708,20 +668,15 @@ function stopEvent(db, actor, params) {
   });
   return before - db.events.length;
 }
-
 module.exports = { pruneEvents, visibleEvents, modifiers, startEvent, stopEvent };
-
 });
 __define('./src/packs', function (module, exports, require, __dirname) {
 'use strict';
-
 const { ApiError, todayKey, weekKey } = require('./src/util');
 const { PACKS, MODERATOR_PACK_LIMITS } = require('./src/config');
-
 function packDef(amount) {
   return PACKS.find((pack) => pack.amount === Number(amount)) || null;
 }
-
 function normalizeCounters(user) {
   if (!user.packs) user.packs = { day: '', daily: {}, week: '', weekly: {} };
   const day = todayKey();
@@ -735,7 +690,6 @@ function normalizeCounters(user) {
     user.packs.weekly = {};
   }
 }
-
 function packState(user) {
   normalizeCounters(user);
   const isAdmin = user.rank === 'admin';
@@ -750,21 +704,17 @@ function packState(user) {
     return { ...pack, allowed: remaining > 0, remaining, limit: rule.count, period: rule.per };
   });
 }
-
 function grantPack(db, user, amount) {
   const pack = packDef(amount);
   if (!pack) throw new ApiError(400, 'bad_pack', 'Неизвестный пак голды');
   normalizeCounters(user);
-
   if (user.rank === 'admin') {
     user.gold = Math.trunc(user.gold) + pack.amount;
     return { amount: pack.amount, balance: user.gold, remaining: null };
   }
-
   if (user.rank !== 'moderator') throw new ApiError(403, 'forbidden', 'Паки доступны модераторам и админам');
   const rule = MODERATOR_PACK_LIMITS[pack.amount];
   if (!rule) throw new ApiError(403, 'pack_locked', 'Этот пак заблокирован для модератора');
-
   const bucket = rule.per === 'day' ? user.packs.daily : user.packs.weekly;
   const used = bucket[pack.amount] || 0;
   if (used >= rule.count) {
@@ -779,32 +729,24 @@ function grantPack(db, user, amount) {
     period: rule.per,
   };
 }
-
 module.exports = { packDef, packState, grantPack };
-
 });
 __define('./src/promo', function (module, exports, require, __dirname) {
 'use strict';
-
 const { ApiError } = require('./src/util');
-
 const MAX_REWARD = 1e9;
-
 function normalizeCode(raw) {
   return String(raw == null ? '' : raw).trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 32);
 }
-
 function ensure(db) {
   if (!db.promos || typeof db.promos !== 'object') db.promos = {};
   return db.promos;
 }
-
 function findPromo(db, raw) {
   const code = normalizeCode(raw);
   if (!code) return null;
   return ensure(db)[code] || null;
 }
-
 function createPromo(db, actor, rawCode, rawReward, rawUses, rawDays) {
   const promos = ensure(db);
   const code = normalizeCode(rawCode);
@@ -812,7 +754,6 @@ function createPromo(db, actor, rawCode, rawReward, rawUses, rawDays) {
     throw new ApiError(400, 'bad_promo', 'Код: латиница, цифры, _ и -, от 3 до 32 символов');
   }
   if (promos[code]) throw new ApiError(409, 'promo_exists', 'Такой промокод уже есть');
-
   const reward = Math.trunc(Number(rawReward));
   if (!Number.isFinite(reward) || reward < 1 || reward > MAX_REWARD) {
     throw new ApiError(400, 'bad_promo', 'Награда должна быть от 1 до 1.000.000.000');
@@ -823,7 +764,6 @@ function createPromo(db, actor, rawCode, rawReward, rawUses, rawDays) {
   let days = Math.trunc(Number(rawDays));
   if (!Number.isFinite(days) || days < 1) days = 30;
   days = Math.min(days, 3650);
-
   const now = Date.now();
   const promo = {
     code,
@@ -839,7 +779,6 @@ function createPromo(db, actor, rawCode, rawReward, rawUses, rawDays) {
   promos[code] = promo;
   return promo;
 }
-
 function deletePromo(db, rawCode) {
   const promos = ensure(db);
   const code = normalizeCode(rawCode);
@@ -847,11 +786,9 @@ function deletePromo(db, rawCode) {
   delete promos[code];
   return code;
 }
-
 function listPromos(db) {
   return Object.values(ensure(db)).sort((a, b) => b.createdAt - a.createdAt);
 }
-
 function applyPromo(db, user, rawCode) {
   const promo = findPromo(db, rawCode);
   const code = normalizeCode(rawCode);
@@ -860,13 +797,11 @@ function applyPromo(db, user, rawCode) {
   if (promo.expiresAt && promo.expiresAt < Date.now()) throw new ApiError(400, 'promo_expired', 'Срок промокода истёк');
   if ((promo.usesLeft || 0) <= 0) throw new ApiError(409, 'promo_exhausted', 'Промокод больше не действует');
   if ((promo.usedBy || []).includes(user.hvid)) throw new ApiError(409, 'promo_used', 'Вы уже использовали этот промокод');
-
   const reward = Math.min(MAX_REWARD, Math.max(0, Math.trunc(promo.reward)));
   user.gold = Math.trunc(user.gold) + reward;
   promo.usesLeft -= 1;
   promo.usedBy.push(user.hvid);
   if (promo.usesLeft <= 0) promo.active = false;
-
   return {
     code: code || promo.code,
     reward,
@@ -874,7 +809,6 @@ function applyPromo(db, user, rawCode) {
     usesLeft: promo.usesLeft,
   };
 }
-
 module.exports = {
   normalizeCode,
   findPromo,
@@ -883,26 +817,20 @@ module.exports = {
   listPromos,
   applyPromo,
 };
-
 });
 __define('./src/casino', function (module, exports, require, __dirname) {
 'use strict';
-
 const { ApiError, weightedPick } = require('./src/util');
 const { CASINO, LIMITS } = require('./src/config');
 const { modifiers } = require('./src/events');
-
 const MAX_BALANCE = 1e15;
 const MAX_MULTIPLIER = 3; // жёсткий потолок: больше x3 не выплачиваем
-
 function rollRoulette(luck, forceLoss) {
   const roulette = CASINO.roulette;
   const symbols = roulette.symbols;
-
   // Почти всегда выигрыш. Удача повышает шанс, но выплата всё равно не выше x3.
   const winChance = Math.min(0.98, roulette.winChance + Math.min(0.06, (Math.max(1, luck) - 1) * 0.01));
   const tripleChance = Math.min(0.75, roulette.tripleChance + Math.min(0.5, (Math.max(1, luck) - 1) * 0.02));
-
   let reels;
   if (forceLoss || Math.random() >= winChance) {
     // Проигрыш: три разных символа.
@@ -919,12 +847,10 @@ function rollRoulette(luck, forceLoss) {
     const other = weightedPick(symbols.filter((item) => item.id !== symbol.id));
     reels = Math.random() < 0.5 ? [symbol, symbol, other] : [other, symbol, symbol];
   }
-
   const ids = reels.map((symbol) => symbol.id);
   let base = 0;
   if (ids[0] === ids[1] && ids[1] === ids[2]) base = roulette.threeOfKind;
   else if (ids[0] === ids[1] || ids[1] === ids[2] || ids[0] === ids[2]) base = roulette.twoOfKind;
-
   return {
     symbols: reels.map((symbol) => symbol.emoji),
     symbolIds: ids,
@@ -932,7 +858,6 @@ function rollRoulette(luck, forceLoss) {
     payoutMult: Math.min(MAX_MULTIPLIER, base),
   };
 }
-
 function rollWheel(luck, forceLoss) {
   const sectors = CASINO.wheel.sectors.map((sector) => ({
     ...sector,
@@ -948,30 +873,24 @@ function rollWheel(luck, forceLoss) {
     payoutMult: Math.min(MAX_MULTIPLIER, sector.mult),
   };
 }
-
 function play(db, user, game, rawBet) {
   const bet = Math.trunc(Number(rawBet));
   if (!Number.isFinite(bet) || bet < LIMITS.minBet || bet > LIMITS.maxBet) {
     throw new ApiError(400, 'bad_bet', `Ставка должна быть от ${LIMITS.minBet} до ${LIMITS.maxBet}`);
   }
   if (bet > user.gold) throw new ApiError(400, 'not_enough_gold', 'Недостаточно голды');
-
   const { luck } = modifiers(db, user);
   const balanceAfterBet = Math.trunc(user.gold) - bet;
-
   if (!user.casinoStreak || typeof user.casinoStreak !== 'object') user.casinoStreak = {};
   const streak = Math.max(0, Math.trunc(user.casinoStreak[game] || 0));
   const forceLoss = streak >= 2;
-
   let result;
   if (game === 'roulette') result = rollRoulette(luck, forceLoss);
   else if (game === 'wheel') result = rollWheel(luck, forceLoss);
   else throw new ApiError(400, 'bad_game', 'Неизвестная игра');
-
   const payout = Math.min(MAX_BALANCE, Math.floor(bet * Math.min(MAX_MULTIPLIER, result.payoutMult)));
   user.gold = Math.min(MAX_BALANCE, balanceAfterBet + payout);
   user.casinoStreak[game] = payout > 0 ? streak + 1 : 0;
-
   return {
     game,
     bet,
@@ -983,21 +902,16 @@ function play(db, user, game, rawBet) {
     ...result,
   };
 }
-
 module.exports = { play };
-
 });
 __define('./src/commands', function (module, exports, require, __dirname) {
 'use strict';
-
 const { ApiError, parseDuration, tokenize, clampInt, sanitizeText } = require('./src/util');
 const { RANKS, LIMITS } = require('./src/config');
 const { startEvent, stopEvent, visibleEvents, pruneEvents } = require('./src/events');
 const { DEFAULT_SKINS, setPassword } = require('./src/accounts');
 const { createPromo, deletePromo, listPromos, findPromo } = require('./src/promo');
-
 const MODERATOR_COMMANDS = new Set(['help', 'whoami', 'online', 'kick', 'ban', 'announcement', 'event', 'event_list']);
-
 function findUser(db, raw) {
   const hvid = String(raw || '').trim();
   if (!/^\d{6}$/.test(hvid)) throw new ApiError(400, 'bad_hvid', 'HVID — это 6 цифр');
@@ -1005,24 +919,20 @@ function findUser(db, raw) {
   if (!user) throw new ApiError(404, 'no_user', `Игрок ${hvid} не найден`);
   return user;
 }
-
 function rankLevel(rank) {
   return RANKS[rank] ? RANKS[rank].level : 0;
 }
-
 function parseCurrency(raw) {
   const value = String(raw || 'gold').toLowerCase();
   if (['gold', 'голда', 'голд', 'coins', 'coin'].includes(value)) return 'gold';
   throw new ApiError(400, 'bad_currency', 'Пока поддерживается только валюта gold');
 }
-
 /** Accepts 1000, 1.000 and 1 000 000. */
 function parseAmount(raw) {
   const spaced = String(raw == null ? '' : raw).replace(/\s/g, '');
   if (/^\d{1,3}(\.\d{3})+$/.test(spaced)) return Math.trunc(Number(spaced.replace(/\./g, '')));
   return Math.trunc(Number(spaced));
 }
-
 function helpText(actor) {
   const lines = [
     'Команды:',
@@ -1056,7 +966,6 @@ function helpText(actor) {
   }
   return lines.join('\n');
 }
-
 function cmdBan(db, actor, args) {
   const target = findUser(db, args[0]);
   if (target.hvid === actor.hvid) throw new ApiError(400, 'bad_target', 'Себя банить нельзя');
@@ -1071,10 +980,12 @@ function cmdBan(db, actor, args) {
   const reason = sanitizeText(args.slice(2).join(' ') || 'без причины', 160);
   target.bannedUntil = Date.now() + ms;
   target.banReason = reason;
+  target.banCount = (target.banCount | 0) + 1;
+  target.banHistory = (Array.isArray(target.banHistory) ? target.banHistory : []).slice(-19);
+  target.banHistory.push({ at: Date.now(), until: target.bannedUntil, reason, by: actor.hvid });
   target.kickSeq = (target.kickSeq | 0) + 1;
   return `Забанен ${target.hvid} до ${new Date(target.bannedUntil).toISOString()} (${reason})`;
 }
-
 function cmdKick(db, actor, args) {
   const target = findUser(db, args[0]);
   if (target.hvid === actor.hvid) throw new ApiError(400, 'bad_target', 'Себя кикать нельзя');
@@ -1084,7 +995,6 @@ function cmdKick(db, actor, args) {
   target.kickSeq = (target.kickSeq | 0) + 1;
   return `Игрок ${target.hvid} выкинут`;
 }
-
 function cmdValue(db, actor, args, mode) {
   const target = findUser(db, args[0]);
   if (mode === 'clean') {
@@ -1099,7 +1009,6 @@ function cmdValue(db, actor, args, mode) {
   else target.gold = Math.trunc(target.gold) - amount;
   return `Голда ${target.hvid}: ${target.gold}`;
 }
-
 function cmdVipe(db, actor, args) {
   const target = findUser(db, args[0]);
   if (target.hvid === actor.hvid) throw new ApiError(400, 'bad_target', 'Свой аккаунт обнулять нельзя');
@@ -1119,10 +1028,13 @@ function cmdVipe(db, actor, args) {
   target.banReason = '';
   target.packs = { day: '', daily: {}, week: '', weekly: {} };
   target.casinoStreak = { roulette: 0, wheel: 0 };
+  target.banCount = 0;
+  target.banHistory = [];
+  target.lastIp = '';
+  target.passwordChangedAt = 0;
   target.kickSeq = (target.kickSeq | 0) + 1;
   return `Аккаунт ${target.hvid} полностью сброшен`;
 }
-
 function cmdRecord(db, actor, args, clean) {
   const target = findUser(db, args[0]);
   if (clean) {
@@ -1134,7 +1046,6 @@ function cmdRecord(db, actor, args, clean) {
   target.best = value;
   return `Рекорд ${target.hvid}: ${value}`;
 }
-
 function cmdEvent(db, actor, args) {
   const action = String(args[0] || '').toLowerCase();
   if (action === 'list') {
@@ -1144,12 +1055,10 @@ function cmdEvent(db, actor, args) {
     return list.map((e) => `${e.emoji} ${e.label} [${e.scope === 'global' ? 'весь сервер' : 'HVID ' + e.hvid}] до ${new Date(e.endsAt).toLocaleTimeString('ru-RU')}`).join('\n');
   }
   if (action !== 'start' && action !== 'stop') throw new ApiError(400, 'bad_event_action', 'event start|stop|list');
-
   const name = args[1];
   const rawScope = String(args[2] || '').toLowerCase();
   if (!['client', 'server'].includes(rawScope)) throw new ApiError(400, 'bad_scope', 'scope: client или server');
   const scope = rawScope === 'server' ? 'global' : 'local';
-
   let hvid = null;
   let minutes = null;
   if (scope === 'local') {
@@ -1159,7 +1068,6 @@ function cmdEvent(db, actor, args) {
   } else {
     if (args[3]) minutes = args[3];
   }
-
   if (action === 'stop') {
     const count = stopEvent(db, actor, { name, scope, hvid });
     return count ? 'Эвент остановлен' : 'Такой эвент не запущен';
@@ -1167,7 +1075,6 @@ function cmdEvent(db, actor, args) {
   const event = startEvent(db, actor, { name, scope, hvid, minutes });
   return `Эвент ${event.emoji} ${event.label} запущен ${event.scope === 'global' ? 'на весь сервер' : 'для ' + event.hvid} до ${new Date(event.endsAt).toLocaleTimeString('ru-RU')}`;
 }
-
 function cmdPromo(db, actor, args) {
   const action = String(args[0] || 'list').toLowerCase();
   if (action === 'create' || action === 'add') {
@@ -1189,7 +1096,6 @@ function cmdPromo(db, actor, args) {
   }
   throw new ApiError(400, 'bad_promo_action', 'promo create|delete|list|info');
 }
-
 function cmdSetRank(db, actor, args) {
   const target = findUser(db, args[0]);
   const rank = String(args[1] || '').toLowerCase();
@@ -1202,18 +1108,15 @@ function cmdSetRank(db, actor, args) {
   target.rank = rank;
   return `Ранг ${target.hvid}: ${RANKS[rank].label}`;
 }
-
 function execute(db, actor, line) {
   if (rankLevel(actor.rank) < 1) throw new ApiError(403, 'forbidden', 'Команды доступны только модераторам и админам');
   const tokens = tokenize(line);
   if (!tokens.length) throw new ApiError(400, 'empty', 'Пустая команда');
   const command = tokens[0].toLowerCase();
   const args = tokens.slice(1);
-
   if (actor.rank === 'moderator' && !MODERATOR_COMMANDS.has(command)) {
     throw new ApiError(403, 'forbidden', 'Эта команда доступна только админу');
   }
-
   switch (command) {
     case 'help':
       return helpText(actor);
@@ -1281,19 +1184,14 @@ function execute(db, actor, line) {
       throw new ApiError(400, 'unknown_command', `Неизвестная команда: ${command}`);
   }
 }
-
 module.exports = { execute, helpText, rankLevel };
-
 });
 __define('./src/updates', function (module, exports, require, __dirname) {
 'use strict';
-
 const fs = require('node:fs');
 const path = require('node:path');
-
 const UPDATES_DIR = path.join(__dirname, '..', 'updates');
 const MANIFEST = path.join(UPDATES_DIR, 'manifest.json');
-
 function readManifest() {
   try {
     return JSON.parse(fs.readFileSync(MANIFEST, 'utf8'));
@@ -1301,13 +1199,11 @@ function readManifest() {
     return { latest: '1.0.0', minSupported: '1.0.0', patches: [] };
   }
 }
-
 function versionParts(value) {
   return String(value || '0')
     .split(/[.-]/)
     .map((part) => Number.parseInt(part, 10) || 0);
 }
-
 function compareVersions(a, b) {
   const pa = versionParts(a);
   const pb = versionParts(b);
@@ -1318,7 +1214,6 @@ function compareVersions(a, b) {
   }
   return 0;
 }
-
 /** Returns only the patches the client can apply on top of its current build. */
 function check(clientVersion) {
   const manifest = readManifest();
@@ -1335,7 +1230,6 @@ function check(clientVersion) {
       hotfix: patch.hotfix ? `/updates/${patch.hotfix}` : null,
       hash: patch.hash || null,
     }));
-
   return {
     latest: manifest.latest || '1.0.0',
     minSupported: manifest.minSupported || '1.0.0',
@@ -1343,18 +1237,16 @@ function check(clientVersion) {
     patches,
   };
 }
-
 module.exports = { check, compareVersions, readManifest, UPDATES_DIR };
-
 });
 __define('./src/api', function (module, exports, require, __dirname) {
 'use strict';
-
+const https = require('node:https');
 const { readJson, sendJson } = require('./src/http');
 const { ApiError, randomId, todayKey } = require('./src/util');
 const {
   createUser, createSession, publicProfile, resolveSession, auth, authStaff, checkBan,
-  verifyPassword, setPassword: setUserPassword,
+  verifyPassword, setPassword: setUserPassword, touchClient, randomPassword,
 } = require('./src/accounts');
 const { visibleEvents, pruneEvents } = require('./src/events');
 const { execute } = require('./src/commands');
@@ -1363,17 +1255,14 @@ const { play } = require('./src/casino');
 const { applyPromo } = require('./src/promo');
 const updates = require('./src/updates');
 const config = require('./src/config');
-
 function save(db) {
   // Injected by server.js to avoid a circular require.
   if (typeof db.__save === 'function') db.__save();
 }
-
 function onlineCount(db) {
   const now = Date.now();
   return Object.values(db.users).filter((user) => now - (user.lastSeen || 0) < 5 * 60000).length;
 }
-
 function stateFor(db, user) {
   pruneEvents(db);
   return {
@@ -1389,24 +1278,92 @@ function stateFor(db, user) {
       .slice(-10),
   };
 }
-
+const geoCache = new Map();
+function isPrivateIp(ip) {
+  return !ip || ip === '::1' || ip.startsWith('127.') || ip.startsWith('10.') || ip.startsWith('192.168.')
+    || /^172\.(1[6-9]|2\d|3[01])\./.test(ip) || ip.startsWith('fc') || ip.startsWith('fd') || ip.startsWith('100.64.');
+}
+function lookupCountry(ip) {
+  return new Promise((resolve) => {
+    if (!ip || isPrivateIp(ip)) return resolve('');
+    const cached = geoCache.get(ip);
+    if (cached && Date.now() - cached.at < 86400000) return resolve(cached.code);
+    let done = false;
+    const finish = (code) => {
+      if (done) return;
+      done = true;
+      if (code) geoCache.set(ip, { code, at: Date.now() });
+      resolve(code);
+    };
+    const request = https.get('https://ipwho.is/' + encodeURIComponent(ip), { timeout: 3500 }, (response) => {
+      let raw = '';
+      response.on('data', (chunk) => { raw += chunk; if (raw.length > 50000) request.destroy(); });
+      response.on('end', () => {
+        try {
+          const data = JSON.parse(raw);
+          finish(data && data.success ? String(data.country_code || '').toUpperCase().slice(0, 2) : '');
+        } catch { finish(''); }
+      });
+    });
+    request.on('timeout', () => { request.destroy(); finish(''); });
+    request.on('error', () => finish(''));
+  });
+}
+async function ensureCountry(user) {
+  if (!user || user.country || !user.lastIp || isPrivateIp(user.lastIp)) return;
+  const code = await lookupCountry(user.lastIp);
+  if (code) user.country = code;
+}
+function adminPlayerRow(user, now) {
+  const online = now - (user.lastSeen || 0) < 5 * 60000;
+  const banned = Boolean(user.bannedUntil && user.bannedUntil > now);
+  return {
+    hvid: user.hvid,
+    rank: user.rank,
+    gold: Math.trunc(user.gold || 0),
+    best: Math.trunc(user.best || 0),
+    runs: user.runs | 0,
+    createdAt: user.createdAt || 0,
+    lastSeen: user.lastSeen || 0,
+    online,
+    banned,
+    bannedUntil: user.bannedUntil || 0,
+    banReason: user.banReason || '',
+    banCount: user.banCount | 0,
+    ip: user.lastIp || '',
+    country: user.country || '',
+    hasPassword: Boolean(user.passwordHash),
+    passwordChangedAt: user.passwordChangedAt || 0,
+    skin: user.skin || 'default',
+    skinsCount: Array.isArray(user.skins) ? user.skins.length : 0,
+    kickSeq: user.kickSeq | 0,
+  };
+}
+function adminPlayerDetail(db, user) {
+  const now = Date.now();
+  const sessions = Object.values(db.sessions || {}).filter((session) => session.hvid === user.hvid);
+  return {
+    ...adminPlayerRow(user, now),
+    skins: Array.isArray(user.skins) ? user.skins : [],
+    promoUsed: Array.isArray(user.promoUsed) ? user.promoUsed : [],
+    banHistory: (Array.isArray(user.banHistory) ? user.banHistory : []).slice(-20).reverse(),
+    sessionCount: sessions.length,
+    events: visibleEvents(db, user).map((event) => ({ id: event.id, name: event.name, label: event.label, emoji: event.emoji, endsAt: event.endsAt, scope: event.scope })),
+  };
+}
 function getClientVersion(url) {
   return String(url.searchParams.get('version') || '0.0.0');
 }
-
 async function handle(req, res, url, db) {
   const pathname = url.pathname;
   const method = req.method || 'GET';
-
   if (method === 'OPTIONS') {
     res.writeHead(204);
     return res.end();
   }
-
   if (pathname === '/api/health' && method === 'GET') {
     return sendJson(res, 200, { ok: true, now: Date.now(), version: db.meta.version || '1.0.0' });
   }
-
   if (pathname === '/api/config' && method === 'GET') {
     return sendJson(res, 200, {
       version: db.meta.version || '1.0.0',
@@ -1418,16 +1375,13 @@ async function handle(req, res, url, db) {
       limits: config.LIMITS,
     });
   }
-
   if (pathname === '/api/updates/check' && method === 'GET') {
     return sendJson(res, 200, updates.check(getClientVersion(url)));
   }
-
   if (pathname === '/api/auth/start' && method === 'POST') {
     const body = await readJson(req);
     const deviceId = String(body.deviceId || '').slice(0, 80) || null;
     let user = null;
-
     if (body.hvid) {
       user = db.users[String(body.hvid)] || null;
       if (!user) throw new ApiError(401, 'bad_credentials', 'Неверный HVID или пароль');
@@ -1440,7 +1394,6 @@ async function handle(req, res, url, db) {
     } else if (deviceId) {
       user = Object.values(db.users).find((candidate) => candidate.deviceId === deviceId) || null;
     }
-
     if (!user) {
       user = createUser(db, deviceId);
       save(db);
@@ -1451,7 +1404,7 @@ async function handle(req, res, url, db) {
       user.deviceId = deviceId;
       save(db);
     }
-
+    touchClient(user, req);
     checkBan(user);
     const token = createSession(db, user);
     save(db);
@@ -1462,7 +1415,6 @@ async function handle(req, res, url, db) {
       serverVersion: db.meta.version || '1.0.0',
     });
   }
-
   if (pathname === '/api/auth/login' && method === 'POST') {
     const body = await readJson(req);
     const hvid = String(body.hvid || '').trim();
@@ -1480,6 +1432,7 @@ async function handle(req, res, url, db) {
     } else if (!verifyPassword(user, password)) {
       throw new ApiError(401, 'bad_credentials', 'Неверный HVID или пароль');
     }
+    touchClient(user, req);
     checkBan(user);
     const token = createSession(db, user);
     save(db);
@@ -1490,7 +1443,6 @@ async function handle(req, res, url, db) {
       serverVersion: db.meta.version || '1.0.0',
     });
   }
-
   if (pathname === '/api/auth/set-password' && method === 'POST') {
     const { user } = auth(db, req);
     const body = await readJson(req);
@@ -1501,18 +1453,15 @@ async function handle(req, res, url, db) {
     save(db);
     return sendJson(res, 200, { ok: true, profile: publicProfile(user) });
   }
-
   if (pathname === '/api/me' && method === 'GET') {
     const { user } = resolveSession(db, req);
     checkBan(user);
     return sendJson(res, 200, { profile: publicProfile(user), kickSeq: user.kickSeq | 0 });
   }
-
   if (pathname === '/api/state' && method === 'GET') {
     const { user } = auth(db, req);
     return sendJson(res, 200, stateFor(db, user));
   }
-
   if (pathname === '/api/run/finish' && method === 'POST') {
     const { user } = auth(db, req);
     const body = await readJson(req);
@@ -1530,7 +1479,6 @@ async function handle(req, res, url, db) {
       addedDistance: distance,
     });
   }
-
   if (pathname === '/api/shop/buy' && method === 'POST') {
     const { user } = auth(db, req);
     const body = await readJson(req);
@@ -1545,7 +1493,6 @@ async function handle(req, res, url, db) {
     save(db);
     return sendJson(res, 200, { profile: publicProfile(user), skin });
   }
-
   if (pathname === '/api/shop/equip' && method === 'POST') {
     const { user } = auth(db, req);
     const body = await readJson(req);
@@ -1556,7 +1503,6 @@ async function handle(req, res, url, db) {
     save(db);
     return sendJson(res, 200, { profile: publicProfile(user), skin });
   }
-
   if (pathname === '/api/casino/play' && method === 'POST') {
     const { user } = auth(db, req);
     const body = await readJson(req);
@@ -1564,7 +1510,6 @@ async function handle(req, res, url, db) {
     save(db);
     return sendJson(res, 200, { ...result, profile: publicProfile(user) });
   }
-
   if (pathname === '/api/promo/apply' && method === 'POST') {
     const { user } = auth(db, req);
     const body = await readJson(req);
@@ -1572,7 +1517,42 @@ async function handle(req, res, url, db) {
     save(db);
     return sendJson(res, 200, { ok: true, ...result, profile: publicProfile(user) });
   }
-
+  if (pathname === '/api/admin/players' && method === 'GET') {
+    authStaff(db, req, 'admin');
+    const now = Date.now();
+    const search = String(url.searchParams.get('search') || '').trim().toLowerCase();
+    const players = Object.values(db.users)
+      .filter((user) => {
+        if (!search) return true;
+        return String(user.hvid).includes(search) || String(user.rank || '').toLowerCase().includes(search);
+      })
+      .map((user) => adminPlayerRow(user, now))
+      .sort((a, b) => (Number(b.online) - Number(a.online)) || (b.lastSeen - a.lastSeen));
+    return sendJson(res, 200, { now, onlineWindow: 5 * 60000, players });
+  }
+  const playerDetailMatch = pathname.match(/^\/api\/admin\/players\/(\d{6})$/);
+  if (playerDetailMatch && method === 'GET') {
+    authStaff(db, req, 'admin');
+    const target = db.users[playerDetailMatch[1]];
+    if (!target) throw new ApiError(404, 'no_user', 'Игрок не найден');
+    await ensureCountry(target);
+    save(db);
+    return sendJson(res, 200, { player: adminPlayerDetail(db, target), now: Date.now() });
+  }
+  const playerResetMatch = pathname.match(/^\/api\/admin\/players\/(\d{6})\/reset-password$/);
+  if (playerResetMatch && method === 'POST') {
+    authStaff(db, req, 'admin');
+    const target = db.users[playerResetMatch[1]];
+    if (!target) throw new ApiError(404, 'no_user', 'Игрок не найден');
+    const password = randomPassword(10);
+    setUserPassword(target, password);
+    target.kickSeq = (target.kickSeq | 0) + 1;
+    for (const [token, session] of Object.entries(db.sessions || {})) {
+      if (session.hvid === target.hvid) delete db.sessions[token];
+    }
+    save(db);
+    return sendJson(res, 200, { ok: true, password, player: adminPlayerDetail(db, target) });
+  }
   if (pathname === '/api/admin/pack' && method === 'POST') {
     const { user } = authStaff(db, req, 'moderator');
     const body = await readJson(req);
@@ -1584,7 +1564,6 @@ async function handle(req, res, url, db) {
       packs: packState(user),
     });
   }
-
   if (pathname === '/api/admin/event' && method === 'POST') {
     const { user } = authStaff(db, req, 'moderator');
     const body = await readJson(req);
@@ -1605,7 +1584,6 @@ async function handle(req, res, url, db) {
       events: visibleEvents(db, user),
     });
   }
-
   if (pathname === '/api/admin/command' && method === 'POST') {
     const { user } = authStaff(db, req, 'moderator');
     const body = await readJson(req);
@@ -1614,7 +1592,6 @@ async function handle(req, res, url, db) {
     save(db);
     return sendJson(res, 200, { output, profile: publicProfile(user) });
   }
-
   // Optional helper for the first admin: only works when the server is empty of
   // any staff and BOOTSTRAP_SECRET is configured in the environment.
   if (pathname === '/api/auth/bootstrap' && method === 'POST') {
@@ -1628,51 +1605,39 @@ async function handle(req, res, url, db) {
     save(db);
     return sendJson(res, 200, { profile: publicProfile(user) });
   }
-
   throw new ApiError(404, 'not_found', 'Не найдено');
 }
-
 module.exports = { handle, stateFor, onlineCount };
-
 });
 __define('./server', function (module, exports, require, __dirname) {
 'use strict';
-
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
-
 const { loadDb, saveDb } = require('./src/db');
 const { sendJson, sendText, serveStatic } = require('./src/http');
 const { ApiError } = require('./src/util');
 const { handle } = require('./src/api');
-
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const UPDATES_DIR = path.join(__dirname, 'updates');
 const VENDOR_CACHE = path.join(__dirname, 'data', 'vendor-three.min.js');
-
 if (!fs.existsSync(path.join(PUBLIC_DIR, 'index.html'))) {
   console.warn('[golda] public/index.html не найден: залей папку public/ целиком, иначе клиент не откроется.');
 }
-
 const db = loadDb();
 db.__save = () => saveDb(db);
-
 const THREE_CDNS = [
   'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js',
   'https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js',
   'https://unpkg.com/three@0.128.0/build/three.min.js',
 ];
-
 let threeCache = null;
 let threeFailedAt = 0;
-
 async function getThree() {
   if (threeCache) return threeCache;
   if (Date.now() - threeFailedAt < 5 * 60000) return null;
-
   const localCandidates = [
     path.join(PUBLIC_DIR, 'vendor', 'three.min.js'),
     path.join(PUBLIC_DIR, 'assets', 'three.min.js'),
@@ -1687,7 +1652,6 @@ async function getThree() {
       }
     } catch { /* try next */ }
   }
-
   for (const url of THREE_CDNS) {
     try {
       const response = await fetch(url, { signal: AbortSignal.timeout(8000) });
@@ -1708,20 +1672,16 @@ async function getThree() {
   threeFailedAt = Date.now();
   return null;
 }
-
 const server = http.createServer(async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-
   const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
-
   try {
     if (url.pathname.startsWith('/api/')) {
       await handle(req, res, url, db);
       return;
     }
-
     if (url.pathname === '/vendor/three.min.js' && (req.method === 'GET' || req.method === 'HEAD')) {
       const buffer = await getThree();
       if (!buffer) return sendText(res, 502, '3D engine is not available');
@@ -1732,15 +1692,12 @@ const server = http.createServer(async (req, res) => {
       });
       return res.end(buffer);
     }
-
     if (url.pathname.startsWith('/updates/')) {
       const relative = url.pathname.slice('/updates/'.length);
       if (serveStatic(req, res, UPDATES_DIR, `/${relative}`)) return;
       return sendText(res, 404, 'Not found');
     }
-
     if (serveStatic(req, res, PUBLIC_DIR, url.pathname)) return;
-
     sendText(res, 404, 'Not found');
   } catch (error) {
     if (error instanceof ApiError) {
@@ -1754,23 +1711,18 @@ const server = http.createServer(async (req, res) => {
     else res.end();
   }
 });
-
 server.listen(PORT, HOST, () => {
   console.log(`[golda] server listening on http://${HOST}:${PORT}`);
   console.log(`[golda] public: ${PUBLIC_DIR}`);
   console.log(`[golda] data:   ${path.join(__dirname, 'data')}`);
 });
-
 function shutdown(signal) {
   console.log(`[golda] ${signal}, saving db...`);
   try { saveDb(db); } catch (error) { console.error('[golda] save failed', error); }
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 3000).unref();
 }
-
 process.on('SIGINT', () => shutdown('SIGINT'));
 process.on('SIGTERM', () => shutdown('SIGTERM'));
-
 });
-
 __require('./server');
