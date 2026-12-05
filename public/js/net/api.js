@@ -1,0 +1,96 @@
+import { CONFIG } from '../core/config.js';
+import { state } from '../core/state.js';
+
+export class ApiError extends Error {
+  constructor(status, code, message, data) {
+    super(message || 'Ошибка сервера');
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+    this.data = data || null;
+  }
+}
+
+export class BanError extends ApiError {
+  constructor(data) {
+    super(403, 'banned', data?.reason || 'Вы забанены', data);
+    this.name = 'BanError';
+    this.until = Number(data?.until) || 0;
+    this.reason = data?.reason || 'без причины';
+  }
+}
+
+export class AuthError extends ApiError {
+  constructor(message) {
+    super(401, 'unauthorized', message || 'Нужен вход в аккаунт');
+    this.name = 'AuthError';
+  }
+}
+
+function url(path) {
+  return `${CONFIG.api.base}${path}`;
+}
+
+async function request(path, { method = 'GET', body = null, auth = true, timeout = CONFIG.api.timeout } = {}) {
+  const headers = { Accept: 'application/json' };
+  if (body !== null) headers['Content-Type'] = 'application/json';
+  if (auth && state.token) headers.Authorization = `Bearer ${state.token}`;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
+
+  let response;
+  try {
+    response = await fetch(url(path), {
+      method,
+      headers,
+      body: body === null ? undefined : JSON.stringify(body),
+      signal: controller.signal,
+      cache: 'no-store',
+    });
+  } catch (error) {
+    clearTimeout(timer);
+    if (error?.name === 'AbortError') throw new ApiError(0, 'timeout', 'Сервер не отвечает');
+    throw new ApiError(0, 'network', 'Нет соединения с сервером');
+  }
+  clearTimeout(timer);
+
+  let payload = null;
+  const text = await response.text();
+  if (text) {
+    try {
+      payload = JSON.parse(text);
+    } catch {
+      payload = { message: text.slice(0, 200) };
+    }
+  }
+
+  if (response.ok) return payload ?? {};
+
+  const data = payload || {};
+  if (response.status === 401) throw new AuthError(data.message);
+  if (response.status === 403 && data.error === 'banned') throw new BanError(data);
+  throw new ApiError(response.status, data.error || `http_${response.status}`, data.message || 'Ошибка сервера', data);
+}
+
+export const API = {
+  health: () => request('/api/health', { auth: false, timeout: 6000 }),
+  config: () => request('/api/config', { auth: false }),
+  authStart: (deviceId) => request('/api/auth/start', { method: 'POST', auth: false, body: { deviceId } }),
+  login: (hvid, password) => request('/api/auth/login', { method: 'POST', auth: false, body: { hvid, password } }),
+  setPassword: (password, oldPassword) => request('/api/auth/set-password', { method: 'POST', body: { password, oldPassword } }),
+  me: () => request('/api/me'),
+  state: () => request('/api/state'),
+  finishRun: (payload) => request('/api/run/finish', { method: 'POST', body: payload }),
+  buySkin: (skinId) => request('/api/shop/buy', { method: 'POST', body: { skinId } }),
+  equipSkin: (skinId) => request('/api/shop/equip', { method: 'POST', body: { skinId } }),
+  casino: (game, bet) => request('/api/casino/play', { method: 'POST', body: { game, bet } }),
+  grantPack: (amount) => request('/api/admin/pack', { method: 'POST', body: { amount } }),
+  adminEvent: (payload) => request('/api/admin/event', { method: 'POST', body: payload }),
+  command: (line) => request('/api/admin/command', { method: 'POST', body: { line } }),
+  adminPlayers: (search = '') => request(`/api/admin/players?search=${encodeURIComponent(search)}`),
+  adminPlayer: (hvid) => request(`/api/admin/players/${encodeURIComponent(hvid)}`),
+  adminResetPassword: (hvid) => request(`/api/admin/players/${encodeURIComponent(hvid)}/reset-password`, { method: 'POST' }),
+  promo: (code) => request('/api/promo/apply', { method: 'POST', body: { code } }),
+  updates: (version) => request(`/api/updates/check?version=${encodeURIComponent(version)}`, { auth: false }),
+};
