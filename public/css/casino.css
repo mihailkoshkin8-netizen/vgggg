@@ -1,0 +1,233 @@
+/* ================= CASINO ================= */
+.casino-body { display: flex; flex-direction: column; gap: 12px; }
+
+.casino-top {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+  align-items: start;
+}
+
+.bet-box {
+  padding: 12px 13px;
+  border-radius: 16px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+}
+.bet-box label {
+  display: block;
+  font-size: 10px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+
+.bet-row { display: grid; grid-template-columns: 54px 1fr 54px; gap: 6px; }
+
+.bet-step {
+  border-radius: 10px;
+  border: 1px solid var(--line-strong);
+  background: rgba(255, 255, 255, 0.06);
+  font-size: 13px;
+  font-weight: 800;
+}
+.bet-step:active { background: rgba(255, 255, 255, 0.16); }
+
+#betInput {
+  width: 100%;
+  min-width: 0;
+  padding: 9px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--line-strong);
+  background: rgba(0, 0, 0, 0.34);
+  color: var(--gold);
+  font-size: 20px;
+  font-weight: 900;
+  text-align: center;
+  -webkit-user-select: text;
+  user-select: text;
+  -moz-appearance: textfield;
+}
+#betInput::-webkit-outer-spin-button,
+#betInput::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+
+.chips { display: flex; gap: 5px; margin-top: 7px; flex-wrap: wrap; }
+.chip-btn {
+  flex: 1;
+  min-width: 46px;
+  padding: 6px 4px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid var(--line);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.chip-btn:active { background: var(--gold-soft); color: var(--gold); }
+
+.game-select { display: flex; flex-direction: column; gap: 6px; }
+.game-chip {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--line);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.game-chip.active { background: var(--gold); border-color: var(--gold); color: #241703; }
+
+.luck-line {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 11px;
+  color: var(--muted);
+  text-align: right;
+}
+.luck-line b { color: var(--green); }
+
+/* ================= STAGE ================= */
+.casino-stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 232px;
+  padding: 18px 12px;
+  border-radius: 22px;
+  background:
+    radial-gradient(70% 80% at 50% 20%, rgba(255, 200, 68, 0.09), transparent 70%),
+    linear-gradient(180deg, #151c2a, #0c111a);
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+.casino-stage::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(115deg, rgba(255, 255, 255, 0.02) 0 2px, transparent 2px 7px);
+  pointer-events: none;
+}
+
+.reels { display: flex; gap: 10px; }
+
+.reel {
+  width: 76px;
+  height: 96px;
+  display: grid;
+  place-items: center;
+  font-size: 42px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #f7f3e6, #d9d2bf);
+  border: 2px solid #fff8df;
+  box-shadow: inset 0 -8px 18px rgba(0, 0, 0, 0.18), 0 8px 20px rgba(0, 0, 0, 0.35);
+}
+
+.reel.spinning { animation: reel-shake 0.16s linear infinite; }
+@keyframes reel-shake {
+  0% { transform: translateY(-3px); filter: blur(0.4px); }
+  50% { transform: translateY(3px); filter: blur(0.8px); }
+  100% { transform: translateY(-3px); filter: blur(0.4px); }
+}
+
+.reel.win { animation: reel-win 0.5s ease; }
+@keyframes reel-win {
+  0%, 100% { transform: scale(1); }
+  40% { transform: scale(1.12); box-shadow: 0 0 26px rgba(255, 200, 68, 0.75); }
+}
+
+/* ================= WHEEL ================= */
+.wheel-wrap { position: relative; width: 210px; height: 210px; display: grid; place-items: center; }
+
+.wheel {
+  position: relative;
+  width: 200px;
+  height: 200px;
+  border-radius: 50%;
+  border: 5px solid #f4e3ac;
+  box-shadow: 0 0 0 3px #8d6514, 0 14px 30px rgba(0, 0, 0, 0.5);
+  transition: transform 3.1s cubic-bezier(0.15, 0.7, 0.1, 1);
+  background: conic-gradient(#ff5f6f 0 25%, #ff9d1f 25% 50%, #ffe066 50% 75%, #4be08d 75% 100%);
+}
+
+.wheel-pointer {
+  position: absolute;
+  top: -12px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--gold);
+  font-size: 22px;
+  z-index: 3;
+  filter: drop-shadow(0 2px 3px #000);
+}
+
+.wheel-center {
+  position: absolute;
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #10151f;
+  border: 3px solid #f4e3ac;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55);
+  z-index: 2;
+}
+.wheel-center .gold-icon { width: 38px; height: 38px; }
+
+.wheel-labels {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 1;
+}
+.wheel-labels span {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform-origin: 0 0;
+  font-size: 10px;
+  font-weight: 900;
+  color: #2a1c05;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.35);
+  white-space: nowrap;
+  padding-left: 3px;
+}
+
+/* ================= RESULT ================= */
+.casino-result {
+  min-height: 48px;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  font-size: 15px;
+  font-weight: 800;
+  border-radius: 14px;
+  padding: 10px 14px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  line-height: 1.35;
+}
+.casino-result.win { color: var(--gold); border-color: rgba(255, 200, 68, 0.45); background: var(--gold-soft); }
+.casino-result.lose { color: #ff9aa3; border-color: rgba(255, 95, 111, 0.3); background: rgba(255, 95, 111, 0.07); }
+
+.btn-spin { width: 100%; min-height: 56px; font-size: 19px; letter-spacing: 0.1em; }
+.btn-spin:disabled { opacity: 0.55; transform: none; }
+
+.casino-note {
+  margin: 0;
+  text-align: center;
+  color: #667082;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+@media (max-width: 380px) {
+  .reel { width: 64px; height: 84px; font-size: 34px; }
+  .casino-top { grid-template-columns: 1fr; }
+  .game-select { flex-direction: row; }
+  .game-chip { flex: 1; text-align: center; }
+}
