@@ -176,11 +176,12 @@ const CASINO = {
   wheel: {
     // Минимум x0 — полноценный проигрыш. Шанс проигрыша не маленький.
     sectors: [
-      { label: 'x0', mult: 0, weight: 40 },
+      { label: '-1', mult: -3, weight: 10 },
+      { label: 'x0', mult: 0, weight: 30 },
       { label: 'x1', mult: 1, weight: 15 },
-      { label: 'x1.5', mult: 1.5, weight: 20 },
+      { label: 'x1.5', mult: 1.5, weight: 15 },
       { label: 'x2', mult: 2, weight: 15 },
-      { label: 'x3', mult: 3, weight: 10 },
+      { label: 'x3', mult: 3, weight: 15 },
     ],
   },
 };
@@ -226,10 +227,23 @@ __define('./src/db', function (module, exports, require, __dirname) {
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
-const DATA_DIR = process.env.DATA_DIR
-  ? path.resolve(process.env.DATA_DIR)
-  : path.join(__dirname, '..', 'data');
+const APP_DATA_DIR = path.join(__dirname, '..', 'data');
+function resolveDataDir() {
+  if (process.env.DATA_DIR) return path.resolve(process.env.DATA_DIR);
+  if (process.env.RAILWAY_VOLUME_MOUNT_PATH) return path.resolve(process.env.RAILWAY_VOLUME_MOUNT_PATH);
+  try {
+    // Railway volumes are usually mounted at /data. Use it automatically even
+    // if DATA_DIR was forgotten in the dashboard.
+    if (process.platform !== 'win32' && fs.existsSync('/data') && fs.statSync('/data').isDirectory()) {
+      return '/data';
+    }
+  } catch { /* ignore */ }
+  return APP_DATA_DIR;
+}
+const DATA_DIR = resolveDataDir();
 const DB_FILE = path.join(DATA_DIR, 'db.json');
+const BACKUP_DIR = path.join(DATA_DIR, 'backups');
+let lastArchiveAt = 0;
 function defaultDb() {
   return {
     version: 1,
@@ -267,20 +281,108 @@ function migrate(db) {
   }
   return db;
 }
+function readJson(file) {
+  return migrate(JSON.parse(fs.readFileSync(file, 'utf8')));
+}
+function writeAtomic(file, data) {
+  const tmp = `${file}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
+  fs.renameSync(tmp, file);
+}
+function backupFiles() {
+  try {
+    if (!fs.existsSync(BACKUP_DIR)) return [];
+    return fs.readdirSync(BACKUP_DIR)
+      .filter((name) => /^db-\d{8}-\d{4}\.json$/.test(name))
+      .sort()
+      .reverse();
+  } catch {
+    return [];
+  }
+}
+function latestBackupFile() {
+  const latest = path.join(BACKUP_DIR, 'latest.json');
+  if (fs.existsSync(latest)) return latest;
+  const archives = backupFiles();
+  return archives.length ? path.join(BACKUP_DIR, archives[0]) : '';
+}
+function writeBackup(db, force = false) {
+  try {
+    fs.mkdirSync(BACKUP_DIR, { recursive: true });
+    writeAtomic(path.join(BACKUP_DIR, 'latest.json'), db);
+    const now = Date.now();
+    if (force || now - lastArchiveAt > 10 * 60000) {
+      const date = new Date(now);
+      const pad = (value) => String(value).padStart(2, '0');
+      const stamp = `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}`;
+      writeAtomic(path.join(BACKUP_DIR, `db-${stamp}.json`), db);
+      lastArchiveAt = now;
+      for (const old of backupFiles().slice(40)) {
+        try { fs.unlinkSync(path.join(BACKUP_DIR, old)); } catch { /* ignore */ }
+      }
+    }
+  } catch (error) {
+    console.error('[db] backup failed:', error.message);
+  }
+}
+function restoreFromLatest(force = false) {
+  const latest = latestBackupFile();
+  if (!latest) return null;
+  try {
+    const db = readJson(latest);
+    writeAtomic(DB_FILE, db);
+    console.log(`[db] restored from backup: ${latest}`);
+    lastArchiveAt = Date.now();
+    // Do not write another archive immediately; the restored file is already safe.
+    if (!force) return db;
+    writeBackup(db, true);
+    return db;
+  } catch (error) {
+    console.error('[db] backup restore failed:', error.message);
+    return null;
+  }
+}
+function importLegacyDb() {
+  const candidates = [
+    process.env.DB_IMPORT_PATH,
+    path.join(__dirname, '..', 'data', 'db.json'),
+    path.join(__dirname, 'data', 'db.json'),
+    path.join(process.cwd(), 'data', 'db.json'),
+  ].filter(Boolean);
+  for (const candidate of candidates) {
+    const file = path.resolve(candidate);
+    if (file === path.resolve(DB_FILE) || !fs.existsSync(file)) continue;
+    try {
+      const db = readJson(file);
+      if (!db.users || !Object.keys(db.users).length) continue;
+      writeAtomic(DB_FILE, db);
+      console.log(`[db] imported legacy database: ${file}`);
+      return db;
+    } catch (error) {
+      console.error(`[db] legacy import failed (${file}):`, error.message);
+    }
+  }
+  return null;
+}
 function loadDb() {
   fs.mkdirSync(DATA_DIR, { recursive: true });
   if (!fs.existsSync(DB_FILE)) {
+    const restored = restoreFromLatest();
+    if (restored) return restored;
+    const imported = importLegacyDb();
+    if (imported) return imported;
     const db = defaultDb();
     saveDb(db);
     return db;
   }
   try {
-    const raw = fs.readFileSync(DB_FILE, 'utf8');
-    return migrate(JSON.parse(raw));
+    return readJson(DB_FILE);
   } catch (error) {
     const broken = `${DB_FILE}.broken-${Date.now()}`;
     try { fs.copyFileSync(DB_FILE, broken); } catch { /* ignore */ }
-    console.error('[db] cannot read db.json, starting empty. Old file:', broken, error.message);
+    console.error('[db] cannot read db.json. Old file:', broken, error.message);
+    const restored = restoreFromLatest();
+    if (restored) return restored;
     const db = defaultDb();
     saveDb(db);
     return db;
@@ -288,11 +390,35 @@ function loadDb() {
 }
 function saveDb(db) {
   fs.mkdirSync(DATA_DIR, { recursive: true });
-  const tmp = `${DB_FILE}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(db, null, 2));
-  fs.renameSync(tmp, DB_FILE);
+  writeAtomic(DB_FILE, db);
+  writeBackup(db);
 }
-module.exports = { loadDb, saveDb, DB_FILE, DATA_DIR };
+function storageInfo() {
+  let dbSize = 0;
+  try { dbSize = fs.statSync(DB_FILE).size; } catch { /* ignore */ }
+  const backups = backupFiles();
+  const persistent = Boolean(process.env.RAILWAY_VOLUME_MOUNT_PATH) || DATA_DIR === '/data';
+  return {
+    dataDir: DATA_DIR,
+    dbFile: DB_FILE,
+    persistent,
+    volumeMounted: Boolean(process.env.RAILWAY_VOLUME_MOUNT_PATH) || DATA_DIR === '/data',
+    dbExists: fs.existsSync(DB_FILE),
+    dbSize,
+    backupCount: backups.length,
+    latestBackup: latestBackupFile(),
+    backups: backups.slice(0, 5),
+  };
+}
+module.exports = {
+  loadDb,
+  saveDb,
+  storageInfo,
+  backupNow: (db) => writeBackup(db, true),
+  DB_FILE,
+  DATA_DIR,
+  BACKUP_DIR,
+};
 });
 __define('./src/accounts', function (module, exports, require, __dirname) {
 'use strict';
@@ -888,7 +1014,9 @@ function play(db, user, game, rawBet) {
   if (game === 'roulette') result = rollRoulette(luck, forceLoss);
   else if (game === 'wheel') result = rollWheel(luck, forceLoss);
   else throw new ApiError(400, 'bad_game', 'Неизвестная игра');
-  const payout = Math.min(MAX_BALANCE, Math.floor(bet * Math.min(MAX_MULTIPLIER, result.payoutMult)));
+  const mult = Math.min(MAX_MULTIPLIER, result.payoutMult);
+  // Negative sector means total loss including the stake: -3 => bet + 2x penalty = -3x total.
+  const payout = Math.min(MAX_BALANCE, Math.floor(bet * (mult < 0 ? mult + 1 : mult)));
   user.gold = Math.min(MAX_BALANCE, balanceAfterBet + payout);
   user.casinoStreak[game] = payout > 0 ? streak + 1 : 0;
   return {
@@ -1254,6 +1382,7 @@ const { grantPack, packState } = require('./src/packs');
 const { play } = require('./src/casino');
 const { applyPromo } = require('./src/promo');
 const updates = require('./src/updates');
+const { storageInfo, backupNow } = require('./src/db');
 const config = require('./src/config');
 function save(db) {
   // Injected by server.js to avoid a circular require.
@@ -1517,6 +1646,21 @@ async function handle(req, res, url, db) {
     save(db);
     return sendJson(res, 200, { ok: true, ...result, profile: publicProfile(user) });
   }
+  if (pathname === '/api/admin/storage' && method === 'GET') {
+    authStaff(db, req, 'admin');
+    return sendJson(res, 200, storageInfo());
+  }
+  if (pathname === '/api/admin/db/export' && method === 'GET') {
+    authStaff(db, req, 'admin');
+    const safeDb = JSON.parse(JSON.stringify(db));
+    safeDb.sessions = {};
+    return sendJson(res, 200, { exportedAt: new Date().toISOString(), storage: storageInfo(), db: safeDb });
+  }
+  if (pathname === '/api/admin/db/backup' && method === 'POST') {
+    authStaff(db, req, 'admin');
+    backupNow(db);
+    return sendJson(res, 200, { ok: true, storage: storageInfo() });
+  }
   if (pathname === '/api/admin/players' && method === 'GET') {
     authStaff(db, req, 'admin');
     const now = Date.now();
@@ -1614,7 +1758,7 @@ __define('./server', function (module, exports, require, __dirname) {
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
-const { loadDb, saveDb } = require('./src/db');
+const { loadDb, saveDb, storageInfo, DATA_DIR } = require('./src/db');
 const { sendJson, sendText, serveStatic } = require('./src/http');
 const { ApiError } = require('./src/util');
 const { handle } = require('./src/api');
@@ -1622,7 +1766,7 @@ const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const UPDATES_DIR = path.join(__dirname, 'updates');
-const VENDOR_CACHE = path.join(__dirname, 'data', 'vendor-three.min.js');
+const VENDOR_CACHE = path.join(DATA_DIR, 'vendor-three.min.js');
 if (!fs.existsSync(path.join(PUBLIC_DIR, 'index.html'))) {
   console.warn('[golda] public/index.html не найден: залей папку public/ целиком, иначе клиент не откроется.');
 }
@@ -1714,7 +1858,9 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, HOST, () => {
   console.log(`[golda] server listening on http://${HOST}:${PORT}`);
   console.log(`[golda] public: ${PUBLIC_DIR}`);
-  console.log(`[golda] data:   ${path.join(__dirname, 'data')}`);
+  const storage = storageInfo();
+  console.log(`[golda] data:   ${storage.dataDir} (persistent: ${storage.persistent ? 'yes' : 'NO'}, volume: ${storage.volumeMounted ? 'yes' : 'no'}, backups: ${storage.backupCount})`);
+  if (!storage.persistent) console.warn('[golda] ВНИМАНИЕ: база на временном диске. Подключи Railway Volume и DATA_DIR=/data, иначе db.json сотрётся при деплое.');
 });
 function shutdown(signal) {
   console.log(`[golda] ${signal}, saving db...`);
