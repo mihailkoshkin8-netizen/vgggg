@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0d1017">
+<meta name="description" content="Голда Ран — раннер за голдой с сервером, казино, эвентами и админкой.">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Голда Ран">
+<title>Голда Ран — побег за голдишкой</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="assets/golda.png">
+<link rel="apple-touch-icon" href="assets/golda@512.png">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/screens.css">
+<link rel="stylesheet" href="css/game.css">
+<link rel="stylesheet" href="css/shop.css">
+<link rel="stylesheet" href="css/casino.css">
+<link rel="stylesheet" href="css/admin.css">
+<link rel="stylesheet" href="css/overlays.css">
+</head>
+<body>
+<noscript><div class="noscript">Для игры нужен включённый JavaScript.</div></noscript>
+
+<div id="app">
+  <div id="game" aria-hidden="true"></div>
+
+  <!-- ================= HUD ================= -->
+  <div id="hud" class="hidden">
+    <div class="hud-left">
+      <div class="hud-pill"><span class="hud-label">Счёт</span><span id="score">0</span></div>
+      <div class="hud-pill hud-gold"><img class="gold-icon gold-icon--hud" src="assets/golda.png" alt=""><span id="golda">0</span></div>
+    </div>
+
+    <div id="kumys" class="kumys">
+      <div class="kumys-title">🥛 Кумыс <span id="kumysStatus">готов</span></div>
+      <div class="kumys-bar"><div id="kumysFill"></div></div>
+    </div>
+
+    <button id="pauseBtn" class="round-btn" aria-label="Пауза">⏸</button>
+  </div>
+
+  <!-- ================= BOOT ================= -->
+  <section id="bootScreen" class="screen boot-screen">
+    <div class="boot-card">
+      <img class="boot-logo" src="assets/golda.png" alt="">
+      <h1 class="brand">ГОЛДА РАН</h1>
+      <p id="bootStatus" class="boot-status">Подключение к серверу…</p>
+      <div class="spinner" id="bootSpinner"></div>
+      <button id="bootRetry" class="btn hidden">Повторить подключение</button>
+      <p class="boot-hint">Для входа в игру нужен интернет и доступ к игровому серверу.</p>
+    </div>
+  </section>
+
+  <!-- ================= MENU ================= -->
+  <section id="menuScreen" class="screen menu-screen hidden">
+    <div class="menu-top">
+      <span id="menuRank" class="chip chip-rank">Игрок</span>
+      <span class="chip chip-hvid">HVID <b id="menuHvid">······</b></span>
+      <span class="chip chip-online" id="menuOnline"><i></i> онлайн</span>
+    </div>
+
+    <div class="menu-card">
+      <p class="menu-kicker">3D-раннер с сервером</p>
+      <h1 class="menu-title">Побег голдаджона<br><span>за голдишкой</span></h1>
+      <p class="menu-sub">Голда, ТЦК и банка кумыса</p>
+
+      <div class="menu-stats">
+        <div class="stat">
+          <span class="stat-label">Лучший рекорд</span>
+          <span class="stat-value" id="menuBest">0</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Всего голды</span>
+          <span class="stat-value stat-gold"><img class="gold-icon" src="assets/golda.png" alt=""><span id="menuTotalGolda">0</span></span>
+        </div>
+      </div>
+
+      <button id="btnPlay" class="btn btn-primary btn-play">▶ ИГРАТЬ</button>
+
+      <div class="menu-actions">
+        <button id="btnShop" class="btn btn-tile"><span>🛒</span>Магазин</button>
+        <button id="btnCasino" class="btn btn-tile"><span>🎰</span>Казино</button>
+        <button id="btnSettings" class="btn btn-tile"><span>⚙️</span>Настройки</button>
+      </div>
+
+      <button id="btnAdmin" class="btn btn-admin hidden">🛡️ Админка</button>
+    </div>
+
+    <div class="watermark">created by : WorkSaturn17940</div>
+  </section>
+
+  <!-- ================= PAUSE ================= -->
+  <section id="pauseScreen" class="screen hidden">
+    <div class="panel panel-narrow">
+      <h2 class="panel-title">Пауза</h2>
+      <button id="btnResume" class="btn btn-primary">▶ Продолжить</button>
+      <button id="btnQuitToMenu" class="btn">В главное меню</button>
+    </div>
+  </section>
+
+  <!-- ================= GAME OVER ================= -->
+  <section id="overScreen" class="screen hidden">
+    <div class="panel panel-narrow">
+      <p class="panel-kicker">Забег окончен</p>
+      <h2 class="panel-title danger">Тимофей догнал</h2>
+      <div class="over-grid">
+        <div><span class="stat-label">Счёт</span><b id="overScore">0</b></div>
+        <div><span class="stat-label">Голда за забег</span><b class="stat-gold"><img class="gold-icon" src="assets/golda.png" alt=""><span id="overGolda">0</span></b></div>
+        <div><span class="stat-label">Лучший рекорд</span><b id="overBest">0</b></div>
+      </div>
+      <p id="overRecord" class="record-note hidden">🏆 Новый рекорд!</p>
+      <button id="btnRetry" class="btn btn-primary">Беги снова</button>
+      <button id="btnMenu" class="btn">В главное меню</button>
+    </div>
+  </section>
+
+  <!-- ================= SHOP ================= -->
+  <section id="shopScreen" class="screen screen-page hidden">
+    <header class="page-head">
+      <button class="back-btn" id="btnShopBack" aria-label="Назад">←</button>
+      <h2>Магазин</h2>
+      <div class="page-balance"><img class="gold-icon" src="assets/golda.png" alt=""><span id="shopGolda">0</span></div>
+    </header>
+    <nav class="tabs" id="shopTabs">
+      <button class="tab active" data-tab="skins">Скины</button>
+      <button class="tab" data-tab="abilities">Способности</button>
+      <button class="tab" data-tab="gold">Голда</button>
+      <button class="tab" data-tab="promo">Промокоды</button>
+    </nav>
+    <div class="page-body" id="shopBody"></div>
+  </section>
+
+  <!-- ================= CASINO ================= -->
+  <section id="casinoScreen" class="screen screen-page hidden">
+    <header class="page-head">
+      <button class="back-btn" id="btnCasinoBack" aria-label="Назад">←</button>
+      <h2>Казино</h2>
+      <div class="page-balance"><img class="gold-icon" src="assets/golda.png" alt=""><span id="casinoGolda">0</span></div>
+    </header>
+
+    <div class="page-body casino-body">
+      <div class="casino-top">
+        <div class="bet-box">
+          <label for="betInput">Ставка <span class="bet-max">макс. 50</span></label>
+          <div class="bet-row">
+            <button class="bet-step" data-step="-10">−10</button>
+            <input id="betInput" type="number" inputmode="numeric" min="1" max="50" step="1" value="10">
+            <button class="bet-step" data-step="10">+10</button>
+          </div>
+          <div class="chips">
+            <button class="chip-btn" data-bet="10">10</button>
+            <button class="chip-btn" data-bet="50">50</button>
+            <button class="chip-btn" data-bet="max">MAX</button>
+          </div>
+        </div>
+        <div class="game-select" id="casinoGames">
+          <button class="game-chip active" data-game="roulette">🎰 Рулетка</button>
+          <button class="game-chip" data-game="wheel">🎡 Колесо</button>
+        </div>
+        <p class="luck-line">Удача: <b id="casinoLuck">x1</b></p>
+      </div>
+
+      <div class="casino-stage" id="casinoStage">
+        <div class="reels" id="reels">
+          <div class="reel">🍒</div>
+          <div class="reel">🍋</div>
+          <div class="reel">🔔</div>
+        </div>
+        <div class="wheel-wrap hidden" id="wheelWrap">
+          <div class="wheel-pointer">▼</div>
+          <div class="wheel" id="wheel"></div>
+          <div class="wheel-center"><img class="gold-icon" src="assets/golda.png" alt=""></div>
+        </div>
+      </div>
+
+      <div class="casino-result" id="casinoResult">Выбери ставку и крути.</div>
+      <button id="btnSpin" class="btn btn-primary btn-spin">КРУТИТЬ</button>
+      <p class="casino-note">Выигрыш зачисляется на счёт сервером. Игра на реальную голду аккаунта.</p>
+    </div>
+  </section>
+
+  <!-- ================= SETTINGS ================= -->
+  <section id="settingsScreen" class="screen screen-page hidden">
+    <header class="page-head">
+      <button class="back-btn" id="btnSettingsBack" aria-label="Назад">←</button>
+      <h2>Настройки</h2>
+      <div class="page-balance"><img class="gold-icon" src="assets/golda.png" alt=""><span id="setGold">0</span></div>
+    </header>
+    <div class="page-body settings-body">
+      <table class="info-table">
+        <tr><td>Ранг</td><td id="setRank">Игрок</td></tr>
+        <tr><td>HVID</td><td><b id="setHvid">······</b></td></tr>
+        <tr><td>Сервер</td><td id="setServer">—</td></tr>
+        <tr><td>Связь</td><td id="setOnline">—</td></tr>
+        <tr><td>Аккаунт создан</td><td id="setCreated">—</td></tr>
+        <tr><td>Рекорд</td><td id="setBest">0</td></tr>
+      </table>
+
+      <div class="settings-actions">
+        <button id="btnCopyHvid" class="btn">📋 Скопировать HVID</button>
+        <button id="btnLogin" class="btn">🔑 Войти по HVID</button>
+        <button id="btnClearLocal" class="btn btn-danger-ghost">Выйти из аккаунта на этом устройстве</button>
+      </div>
+
+      <p class="settings-note">HVID — твой номер игрока. По нему модераторы выдают голду, баны и эвенты. Не показывай его чужим.</p>
+    </div>
+  </section>
+
+  <!-- ================= ADMIN ================= -->
+  <section id="adminScreen" class="screen screen-page hidden">
+    <header class="page-head">
+      <button class="back-btn" id="btnAdminClose" aria-label="Закрыть">←</button>
+      <h2>Админка</h2>
+      <div class="admin-rank" id="adminRank">—</div>
+    </header>
+    <nav class="tabs" id="adminTabs">
+      <button class="tab active" data-tab="packs">Паки</button>
+      <button class="tab" data-tab="events">Эвенты</button>
+      <button class="tab" data-tab="console">Консоль</button>
+      <button class="tab" data-tab="players">Сервер</button>
+    </nav>
+    <div class="page-body" id="adminBody"></div>
+  </section>
+
+  <!-- ================= OVERLAYS ================= -->
+  <div id="notifications" class="notifications" aria-live="polite"></div>
+  <div id="eventIcons" class="event-icons" aria-live="polite"></div>
+
+  <div id="passwordOverlay" class="overlay hidden">
+    <div class="password-card">
+      <div class="password-icon">🔐</div>
+      <h2>Придумай пароль</h2>
+      <p class="password-text">Пароль понадобится для входа по HVID на другом устройстве. Без него аккаунт защищён только этим устройством.</p>
+      <input id="passwordInput" class="password-input" type="password" maxlength="128" placeholder="Пароль (минимум 4 символа)" autocomplete="new-password">
+      <input id="passwordConfirm" class="password-input" type="password" maxlength="128" placeholder="Повтори пароль" autocomplete="new-password">
+      <button id="passwordSave" class="btn btn-primary">Сохранить пароль</button>
+      <p id="passwordError" class="password-error"></p>
+      <p class="password-note">Пароль хранится на сервере в виде хэша. Восстановить его нельзя — только сбросить.</p>
+    </div>
+  </div>
+
+  <div id="banOverlay" class="overlay hidden">
+    <div class="ban-card">
+      <div class="ban-icon">⛔</div>
+      <h2>ВЫ ЗАБАНЕНЫ</h2>
+      <p class="ban-reason">Причина: <b id="banReason">—</b></p>
+      <p class="ban-timer">До разбана: <b id="banTimer">—</b></p>
+      <button id="banOk" class="btn btn-danger">ОК</button>
+    </div>
+  </div>
+
+  <div id="fatalOverlay" class="overlay hidden">
+    <div class="fatal-card">
+      <div class="fatal-icon">💥</div>
+      <h2 id="fatalTitle">Приложение закрыто</h2>
+      <p id="fatalText">Связь с сервером потеряна.</p>
+      <p class="fatal-code" id="fatalCode"></p>
+    </div>
+  </div>
+</div>
+
+<script src="js/core/runtime.js"></script>
+<script src="js/vendor/three-loader.js"></script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
