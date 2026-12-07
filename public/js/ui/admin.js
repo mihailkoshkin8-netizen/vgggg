@@ -249,7 +249,7 @@ function renderConsole(body) {
           <input class="console-input" name="line" placeholder="addvalue 123456 1000 gold" autocomplete="off" spellcheck="false">
           <button class="console-send" type="submit">▶</button>
         </form>
-        <p class="console-hint">Подсказка: event start gold2 client 123456 10 · ban 123456 2h читы · banip 123456 7d причина · deleteaccount 123456 спам · announcement "Привет"</p>
+        <p class="console-hint">Подсказка: event start gold2 client 123456 10 · ban 123456 2h читы · banip 123456 7d причина · deleteaccount 123456 спам · hideboard 123456 · audit 10 · announcement "Привет"</p>
       </div>
     </section>`;
 
@@ -637,7 +637,7 @@ function renderPlayerRows(now) {
     const warn = player.countryMismatch ? ' <span class="geo-warn" title="Страна входа не совпадает со страной регистрации">⚠</span>' : '';
     return `
       <button class="player-row ${player.online ? 'online' : ''}" data-player-open="${escapeHtml(player.hvid)}">
-        <span class="player-hvid"><b>${escapeHtml(player.hvid)}</b><small>${last}</small></span>
+        <span class="player-hvid"><b>${escapeHtml(player.hvid)}</b><small>${last}${player.lbHidden ? ' · 🙈 скрыт в рейтинге' : ''}</small></span>
         <span class="player-gold">${goldIcon(14)}${formatNumber(player.gold)}</span>
         <span>${formatStamp(player.createdAt)}</span>
         <span>${passwordCell(player)}</span>
@@ -719,6 +719,8 @@ function renderPlayerDetail(body) {
         <div><span>Пароль изменён</span><b>${formatStamp(p.passwordChangedAt)}</b></div>
         <div><span>Сессии</span><b>${formatNumber(p.sessionCount)}</b></div>
         <div><span>KickSeq</span><b>${formatNumber(p.kickSeq)}</b></div>
+        <div><span>Лидерборд</span><b>${p.lbHidden ? '🙈 скрыт' : 'виден'}</b></div>
+        <div><span>Подозрения (накрутка)</span><b>${formatNumber(p.suspicion)}</b></div>
       </div>
 
       <div class="password-panel">
@@ -749,6 +751,7 @@ function renderPlayerDetail(body) {
         <button class="player-action danger" data-player-action="wipe" data-hvid="${id}">Вайп</button>
         <button class="player-action danger-strong" data-player-action="ban-ip" data-hvid="${id}">Бан по IP</button>
         <button class="player-action danger-strong" data-player-action="delete-account" data-hvid="${id}">Удалить аккаунт</button>
+        <button class="player-action" data-player-action="${p.lbHidden ? 'lb-show' : 'lb-hide'}" data-hvid="${id}">${p.lbHidden ? 'Показать в лидерборде' : 'Скрыть из лидерборда'}</button>
         <button class="player-action" data-player-action="rank-player" data-hvid="${id}">Player</button>
         <button class="player-action" data-player-action="rank-moderator" data-hvid="${id}">Moderator</button>
         <button class="player-action" data-player-action="rank-admin" data-hvid="${id}">Admin</button>
@@ -874,6 +877,8 @@ async function playerAction(action, hvid) {
     if (!window.confirm(`Полный вайп ${hvid}? Голда, рекорд, скины, ранг и пароль сбросятся.`)) return;
     return runPlayerCommand(`vipeaccount ${hvid}`, hvid);
   }
+  if (action === 'lb-hide') return runPlayerCommand(`hideboard ${hvid}`, hvid);
+  if (action === 'lb-show') return runPlayerCommand(`showboard ${hvid}`, hvid);
   if (action === 'ban-ip') {
     if (!player.ip) {
       notify('IP игрока неизвестен', 'error');
