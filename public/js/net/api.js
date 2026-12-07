@@ -95,7 +95,15 @@ export const API = {
   setPassword: (password, oldPassword) => request('/api/auth/set-password', { method: 'POST', body: { password, oldPassword } }),
   me: () => request('/api/me'),
   state: () => request(lastRtt > 0 ? `/api/state?ping=${lastRtt}` : '/api/state'),
-  finishRun: (payload) => request('/api/run/finish', { method: 'POST', body: payload }),
+  runStart: () => request('/api/run/start', { method: 'POST', body: {} }),
+  finishRun: (payload) => {
+    // runId выдан сервером в начале забега и годится только один раз.
+    const runId = state.runId || '';
+    state.runId = '';
+    return request('/api/run/finish', { method: 'POST', body: { ...payload, runId } });
+  },
+  leaderboard: (type = 'gold') => request(`/api/leaderboard?type=${encodeURIComponent(type)}`),
+  music: () => request('/api/music', { auth: false }),
   buySkin: (skinId) => request('/api/shop/buy', { method: 'POST', body: { skinId } }),
   equipSkin: (skinId) => request('/api/shop/equip', { method: 'POST', body: { skinId } }),
   casino: (game, bet) => request('/api/casino/play', { method: 'POST', body: { game, bet } }),
