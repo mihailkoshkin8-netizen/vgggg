@@ -409,7 +409,54 @@ export function createObstacles(scene, world) {
     return place({ type: 'gold', z: -70, x: lane, lanes: [lane], speedMul: 1 });
   }
 
-  function update(dt, speed) {
+  /** Одно золото в заданной дорожке (не мешает проходимости). */
+  function spawnGold(lane, z = -60) {
+    const dropLane = lane === undefined ? LANES[Math.floor(Math.random() * LANES.length)] : lane;
+    return place({ type: 'gold', z, x: dropLane, lanes: [dropLane], speedMul: 1 });
+  }
+
+  /** Ряды золота по `count` слитков сразу на всех трёх дорожках. */
+  function spawnGoldRows(count = 15, spacing = 1.8, z = -60) {
+    for (const lane of LANES) {
+      for (let i = 0; i < count; i++) spawnGold(lane, z - i * spacing);
+    }
+  }
+
+  /** Убирает все препятствия (золото остаётся). */
+  function clearBlockers() {
+    for (const object of items.slice()) {
+      if (BLOCKING.has(object.userData.type)) remove(object);
+    }
+  }
+
+  /**
+   * Пересчитывает проходимость после смены скорости: удаляет те препятствия (по очереди прихода),
+   * из-за которых пройти стало бы нельзя.
+   */
+  function revalidate(speed = DEFAULT_SPEED) {
+    const entries = [];
+    for (const object of items) {
+      const type = object.userData.type;
+      if (!BLOCKING.has(type)) continue;
+      const lanes = object.userData.lanes || [nearestLane(object.position.x)];
+      const event = blockEvent(type, object.position.z, object.userData.speedMul || 1, lanes, speed);
+      if (event) entries.push({ object, event });
+    }
+    entries.sort((a, b) => a.event.t - b.event.t);
+    const kept = [];
+    for (const entry of entries) {
+      const test = [...kept, entry.event];
+      if (isPassable(test, { mask: reachMask, history: reachHistory, freeRuns })) kept.push(entry.event);
+      else remove(entry.object);
+    }
+  }
+
+  /** Модель бусика ТЦК для способности (в список препятствий не попадает). */
+  function createVehicle() {
+    return makeBus();
+  }
+
+  function update(dt, speed, pull = null) {
     lastSpeed = speed;
     for (let i = items.length - 1; i >= 0; i--) {
       const object = items[i];
@@ -435,7 +482,14 @@ export function createObstacles(scene, world) {
         object.position.z += speed * dt;
       }
 
-      if (type === 'gold') object.rotation.y += 0.08;
+      if (type === 'gold') {
+        object.rotation.y += 0.08;
+        // Магнит: золото в зоне притяжения тянется к игроку.
+        if (pull && object.position.z > -pull.range && object.position.z < 4) {
+          object.position.x += (pull.x - object.position.x) * Math.min(1, 0.14 * dt);
+          object.position.z += speed * dt * 0.8;
+        }
+      }
       if (object.position.z > 16) remove(object);
     }
 
@@ -455,7 +509,7 @@ export function createObstacles(scene, world) {
     frameAccumulator = 0;
   }
 
-  return { items, spawn, update, remove, reset, release };
+  return { items, spawn, spawnGold, spawnGoldRows, clearBlockers, revalidate, createVehicle, update, remove, reset, release };
 }
 
 // Для тестов проходимости.
