@@ -1,8 +1,10 @@
 import { $, $$, formatNumber, formatDate, safeStorageRemove } from '../core/utils.js';
 import { CONFIG } from '../core/config.js';
 import { state, rankLevel } from '../core/state.js';
+import { initLeaderboard } from './leaderboard.js';
+import { initMusic } from './music.js';
 
-const SCREENS = ['bootScreen', 'menuScreen', 'overScreen', 'pauseScreen', 'shopScreen', 'casinoScreen', 'settingsScreen', 'adminScreen'];
+const SCREENS = ['bootScreen', 'menuScreen', 'overScreen', 'pauseScreen', 'shopScreen', 'casinoScreen', 'settingsScreen', 'adminScreen', 'leaderboardScreen'];
 
 export function hideAllScreens() {
   for (const id of SCREENS) $(`#${id}`)?.classList.add('hidden');
@@ -93,6 +95,10 @@ export function initScreens(handlers = {}) {
   on('btnCasinoBack', 'click', handlers.onCasinoBack);
   on('btnSettingsBack', 'click', handlers.onSettingsBack);
   on('btnAdminClose', 'click', handlers.onAdminClose);
+
+  // Лидерборд (кнопка в меню и экран создаются кодом) и музыка в настройках.
+  initLeaderboard({ show: showScreen, onBack: handlers.onMenu });
+  initMusic();
 
   on('btnCopyHvid', 'click', async () => {
     const hvid = state.profile?.hvid;
