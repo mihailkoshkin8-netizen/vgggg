@@ -16,13 +16,37 @@ let playerDetail = null;
 let playerTempPassword = '';
 let playerLoading = false;
 let playerSearchTimer = null;
+let statsTimer = null;
+let statsBusy = false;
+let statsHistory = { rtt: [], cpu: [], rpm: [] };
+
+/** Подключает дополнительные стили и вкладку «Статистика» (index.html менять не нужно). */
+function ensureExtras() {
+  if (!document.getElementById('adminExtraCss')) {
+    const link = document.createElement('link');
+    link.id = 'adminExtraCss';
+    link.rel = 'stylesheet';
+    link.href = 'css/admin-extra.css';
+    document.head.appendChild(link);
+  }
+  const tabs = $('#adminTabs');
+  if (tabs && !tabs.querySelector('[data-tab="stats"]')) {
+    const button = document.createElement('button');
+    button.className = 'tab hidden';
+    button.dataset.tab = 'stats';
+    button.textContent = 'Статистика';
+    tabs.appendChild(button);
+  }
+}
 
 export function initAdmin(options = {}) {
   handlers = options;
+  ensureExtras();
 
   $('#adminTabs')?.addEventListener('click', (event) => {
     const button = event.target.closest('.tab');
     if (!button) return;
+    stopStats();
     activeTab = button.dataset.tab;
     for (const tab of $('#adminTabs').querySelectorAll('.tab')) tab.classList.toggle('active', tab === button);
     renderAdmin();
@@ -97,11 +121,14 @@ export function openAdmin() {
     notify('Админка доступна только модераторам и админам', 'error');
     return;
   }
+  ensureExtras();
+  stopStats();
   activeTab = 'packs';
   playerDetail = null;
   playerTempPassword = '';
   for (const tab of $('#adminTabs')?.querySelectorAll('.tab') || []) {
-    tab.classList.toggle('hidden', tab.dataset.tab === 'players' && getRank() !== 'admin');
+    const adminOnly = tab.dataset.tab === 'players' || tab.dataset.tab === 'stats';
+    tab.classList.toggle('hidden', adminOnly && getRank() !== 'admin');
     tab.classList.toggle('active', tab.dataset.tab === 'packs');
   }
   $('#adminRank').textContent = CONFIG.ranks[getRank()]?.label || '—';
@@ -112,9 +139,11 @@ export function openAdmin() {
 export function renderAdmin() {
   const body = $('#adminBody');
   if (!body) return;
+  if (activeTab !== 'stats') stopStats();
   if (activeTab === 'packs') renderPacks(body);
   else if (activeTab === 'events') renderEvents(body);
   else if (activeTab === 'players') renderPlayers(body);
+  else if (activeTab === 'stats') renderStats(body);
   else renderConsole(body);
 }
 
@@ -220,7 +249,7 @@ function renderConsole(body) {
           <input class="console-input" name="line" placeholder="addvalue 123456 1000 gold" autocomplete="off" spellcheck="false">
           <button class="console-send" type="submit">▶</button>
         </form>
-        <p class="console-hint">Подсказка: event start gold2 client 123456 10 · ban 123456 2h читы · announcement "Привет"</p>
+        <p class="console-hint">Подсказка: event start gold2 client 123456 10 · ban 123456 2h читы · banip 123456 7d причина · deleteaccount 123456 спам · announcement "Привет"</p>
       </div>
     </section>`;
 
@@ -349,6 +378,149 @@ function statusCell(player) {
     : '<span class="player-badge alive">🟢 живой</span>';
 }
 
+// ---------------------------------------------------------------- серверная статистика
+function fmtBytes(value) {
+  const n = Number(value) || 0;
+  if (n >= 1073741824) return `${(n / 1073741824).toFixed(2)} ГБ`;
+  if (n >= 1048576) return `${(n / 1048576).toFixed(1)} МБ`;
+  if (n >= 1024) return `${Math.round(n / 1024)} КБ`;
+  return `${n} Б`;
+}
+
+function fmtUptime(sec) {
+  const total = Math.max(0, Math.trunc(Number(sec) || 0));
+  const d = Math.floor(total / 86400);
+  const h = Math.floor((total % 86400) / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  if (d > 0) return `${d} д ${h} ч ${m} мин`;
+  if (h > 0) return `${h} ч ${m} мин`;
+  return `${m} мин ${total % 60} с`;
+}
+
+function sparkline(values) {
+  if (!values || values.length < 2) return '';
+  const w = 100;
+  const h = 26;
+  const max = Math.max(...values, 1);
+  const points = values
+    .map((v, i) => `${((i / (values.length - 1)) * w).toFixed(1)},${(h - 1 - (v / max) * (h - 2)).toFixed(1)}`)
+    .join(' ');
+  return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><polyline points="${points}"/></svg>`;
+}
+
+function level(percent) {
+  return percent >= 90 ? 'bad' : percent >= 70 ? 'warn' : '';
+}
+
+function statCard(label, value, sub = '', cls = '', extra = '') {
+  return `
+    <div class="stat-card ${cls}">
+      <span class="sc-label">${escapeHtml(label)}</span>
+      <span class="sc-value">${value}</span>
+      ${sub ? `<span class="sc-sub">${sub}</span>` : ''}
+      ${extra}
+    </div>`;
+}
+
+function bar(percent) {
+  const p = Math.max(0, Math.min(100, Math.round(percent)));
+  return `<div class="sc-bar ${level(p)}"><div style="width:${p}%"></div></div>`;
+}
+
+function renderStats(body) {
+  if (getRank() !== 'admin') {
+    body.innerHTML = '<section class="admin-section"><h3 class="admin-section-title">Статистика</h3><p class="admin-section-sub">Раздел доступен только администратору.</p></section>';
+    return;
+  }
+  body.innerHTML = `
+    <section class="admin-section">
+      <h3 class="admin-section-title">Серверная статистика</h3>
+      <p class="admin-section-sub">Обновляется каждые 2 секунды, пока открыта эта вкладка.</p>
+      <div class="stats-head"><span class="stats-live" id="statsLive"><i></i> подключение…</span></div>
+      <div class="stats-grid" id="statsGrid"><div class="players-empty">Загрузка…</div></div>
+    </section>`;
+  startStats();
+}
+
+function stopStats() {
+  if (statsTimer) clearInterval(statsTimer);
+  statsTimer = null;
+}
+
+function startStats() {
+  stopStats();
+  statsHistory = { rtt: [], cpu: [], rpm: [] };
+  const tick = async () => {
+    if (activeTab !== 'stats' || $('#adminScreen')?.classList.contains('hidden') || !$('#statsGrid')) {
+      stopStats();
+      return;
+    }
+    if (statsBusy) return;
+    statsBusy = true;
+    const startedAt = performance.now();
+    try {
+      const data = await API.adminServerStats();
+      const rtt = Math.round(performance.now() - startedAt);
+      paintStats(data, rtt);
+    } catch (error) {
+      const live = $('#statsLive');
+      if (live) {
+        live.classList.add('off');
+        live.innerHTML = `<i></i> ${escapeHtml(error.message || 'нет связи')}`;
+      }
+    } finally {
+      statsBusy = false;
+    }
+  };
+  tick();
+  statsTimer = setInterval(tick, 2000);
+}
+
+function paintStats(data, rtt) {
+  const grid = $('#statsGrid');
+  if (!grid) return;
+  const push = (list, value) => {
+    list.push(value);
+    if (list.length > 60) list.shift();
+  };
+  push(statsHistory.rtt, rtt);
+  push(statsHistory.cpu, Number(data.cpuPercent) || 0);
+  push(statsHistory.rpm, Number(data.requestsPerMinute) || 0);
+
+  const live = $('#statsLive');
+  if (live) {
+    live.classList.remove('off');
+    live.innerHTML = `<i></i> в реальном времени · ${new Date(data.now).toLocaleTimeString('ru-RU')}`;
+  }
+
+  const mem = data.memory || {};
+  const heapPct = mem.heapTotal ? (mem.heapUsed / mem.heapTotal) * 100 : 0;
+  const sysUsed = (mem.systemTotal || 0) - (mem.systemFree || 0);
+  const sysPct = mem.systemTotal ? (sysUsed / mem.systemTotal) * 100 : 0;
+  const cpu = Number(data.cpuPercent) || 0;
+  const lag = Number(data.eventLoopLagMs) || 0;
+  const rttClass = rtt < 120 ? 'good' : rtt < 300 ? 'warn' : 'bad';
+  const load = Array.isArray(data.loadAvg) ? data.loadAvg : [0, 0, 0];
+  const dbInfo = data.db || {};
+
+  grid.innerHTML = [
+    statCard('Пинг до сервера', `${rtt} мс`, 'браузер → сервер → браузер', rttClass, sparkline(statsHistory.rtt)),
+    statCard('Нагрузка CPU', `${cpu.toFixed(1)}%`, `${data.cpuCores || '?'} ядер`, level(cpu), bar(cpu) + sparkline(statsHistory.cpu)),
+    statCard('Память процесса', fmtBytes(mem.rss), `куча ${fmtBytes(mem.heapUsed)} / ${fmtBytes(mem.heapTotal)}`, level(heapPct), bar(heapPct)),
+    statCard('Память системы', `${Math.round(sysPct)}%`, `${fmtBytes(sysUsed)} из ${fmtBytes(mem.systemTotal)}`, level(sysPct), bar(sysPct)),
+    statCard('Задержка цикла', `${lag} мс`, 'event loop lag', lag > 200 ? 'bad' : lag > 50 ? 'warn' : 'good'),
+    statCard('Запросов в минуту', formatNumber(data.requestsPerMinute), '', '', sparkline(statsHistory.rpm)),
+    statCard('Онлайн', formatNumber(data.online), `всего игроков: ${formatNumber(data.users)}`),
+    statCard('Сессий', formatNumber(data.sessions), 'активных токенов'),
+    statCard('Эвентов', formatNumber(data.activeEvents), 'запущено сейчас'),
+    statCard('Банов по IP', formatNumber(data.ipBans), 'активных'),
+    statCard('Аптайм', fmtUptime(data.uptimeSec), `Node ${escapeHtml(data.node || '')}`),
+    statCard('Load average', `${load[0]}`, `5 мин: ${load[1]} · 15 мин: ${load[2]}`),
+    statCard('База данных', fmtBytes(dbInfo.size), `бэкапов: ${formatNumber(dbInfo.backups)} · диск ${dbInfo.persistent ? 'постоянный' : 'временный'}`, dbInfo.persistent ? 'good' : 'warn'),
+  ].join('');
+}
+
+// ---------------------------------------------------------------- игроки
 function renderPlayers(body) {
   if (getRank() !== 'admin') {
     body.innerHTML = '<section class="admin-section"><h3 class="admin-section-title">Сервер</h3><p class="admin-section-sub">Раздел доступен только администратору.</p></section>';
@@ -363,7 +535,7 @@ function renderPlayers(body) {
   body.innerHTML = `
     <section class="admin-section">
       <h3 class="admin-section-title">Сервер · игроки</h3>
-      <p class="admin-section-sub">Сначала онлайн, потом оффлайн. Нажми на строку — откроется полная карточка с кнопками.</p>
+      <p class="admin-section-sub">Сначала онлайн, потом оффлайн. Нажми на строку — откроется полная карточка с кнопками. ⚠ рядом со страной: страна входа не совпадает со страной регистрации.</p>
       <div class="storage-status" id="storageStatus">Проверяем диск…</div>
       <div class="players-toolbar">
         <input id="playerSearch" class="players-search" value="${escapeHtml(playerSearch)}" placeholder="Поиск по HVID..." inputmode="numeric" autocomplete="off">
@@ -437,6 +609,10 @@ async function loadPlayers() {
   }
 }
 
+function pingText(player) {
+  return player.lastPing ? `${player.lastPing} мс` : '';
+}
+
 function renderPlayerRows(now) {
   const list = $('#playersList');
   const count = $('#playersCount');
@@ -454,7 +630,11 @@ function renderPlayerRows(now) {
     </div>`;
 
   list.innerHTML = head + playerRows.map((player) => {
-    const last = player.online ? '<span class="online-dot"></span> онлайн' : `оффлайн · ${formatStamp(player.lastSeen)}`;
+    const ping = pingText(player);
+    const last = player.online
+      ? `<span class="online-dot"></span> онлайн${ping ? ` · ${ping}` : ''}`
+      : `оффлайн · ${formatStamp(player.lastSeen)}${ping ? ` · последний пинг ${ping}` : ''}`;
+    const warn = player.countryMismatch ? ' <span class="geo-warn" title="Страна входа не совпадает со страной регистрации">⚠</span>' : '';
     return `
       <button class="player-row ${player.online ? 'online' : ''}" data-player-open="${escapeHtml(player.hvid)}">
         <span class="player-hvid"><b>${escapeHtml(player.hvid)}</b><small>${last}</small></span>
@@ -462,7 +642,7 @@ function renderPlayerRows(now) {
         <span>${formatStamp(player.createdAt)}</span>
         <span>${passwordCell(player)}</span>
         <span>${formatNumber(player.runs)}</span>
-        <span class="player-geo">${countryFlag(player.country)} ${escapeHtml(player.country || '—')}<small>${escapeHtml(player.ip || 'IP нет')}</small></span>
+        <span class="player-geo">${countryFlag(player.country)} ${escapeHtml(player.country || '—')}${warn}<small>рег: ${escapeHtml(player.regCountry || '—')} · ${escapeHtml(player.ip || 'IP нет')}</small></span>
         <span>${statusCell(player)}</span>
         <span>${formatNumber(player.banCount)}</span>
       </button>`;
@@ -497,26 +677,43 @@ function renderPlayerDetail(body) {
       <span>${escapeHtml(ban.by || '—')}</span>
     </div>`).join('');
   const activeEvents = (p.events || []).map((event) => `<span class="player-event-chip">${event.emoji || '✨'} ${escapeHtml(event.label || event.name)}</span>`).join('') || '<span class="player-muted">нет</span>';
+  const loginLog = (p.loginLog || []).map((entry) => `
+    <div class="login-log-row ${entry.ok ? 'ok' : 'fail'}">
+      <span>${formatStamp(entry.at)}</span>
+      <span>${escapeHtml(entry.ip || '—')}</span>
+      <span>${countryFlag(entry.country)} ${escapeHtml(entry.country || '—')}</span>
+      <span>${entry.ok ? 'вход' : 'ошибка'}</span>
+    </div>`).join('');
+  const mismatch = p.countryMismatch
+    ? `<div class="geo-mismatch-note">⚠ Страна входа (${escapeHtml(p.country)}) не совпадает со страной регистрации (${escapeHtml(p.regCountry)}). Возможен взлом или VPN.</div>`
+    : '';
+  const ping = p.lastPing ? `${formatNumber(p.lastPing)} мс${p.pingAt ? ` · ${formatStamp(p.pingAt)}` : ''}` : '—';
+  const id = escapeHtml(p.hvid);
 
   body.innerHTML = `
     <section class="admin-section player-detail">
       <button class="player-back" data-player-back>← К списку игроков</button>
       <div class="player-detail-head">
         <div>
-          <h3 class="admin-section-title">#${escapeHtml(p.hvid)}</h3>
+          <h3 class="admin-section-title">#${id}</h3>
           <p class="admin-section-sub">${escapeHtml(p.rank)} · создан ${formatStamp(p.createdAt)} · ${p.online ? 'онлайн' : 'оффлайн'}</p>
         </div>
         <div class="player-detail-status">${statusCell(p)}</div>
       </div>
+
+      ${mismatch}
 
       <div class="detail-grid">
         <div><span>Голда</span><b>${goldIcon(14)}${formatNumber(p.gold)}</b></div>
         <div><span>Рекорд</span><b>${formatNumber(p.best)}</b></div>
         <div><span>Игр</span><b>${formatNumber(p.runs)}</b></div>
         <div><span>Скинов</span><b>${formatNumber(p.skinsCount)}</b></div>
-        <div><span>Последний вход</span><b>${formatStamp(p.lastSeen)}</b></div>
+        <div><span>Последняя активность</span><b>${formatStamp(p.lastSeen)}</b></div>
+        <div><span>Последний вход</span><b>${formatStamp(p.lastLoginAt)}</b></div>
         <div><span>IP</span><b>${escapeHtml(p.ip || '—')}</b></div>
-        <div><span>Страна</span><b>${countryFlag(p.country)} ${escapeHtml(p.country || '—')}</b></div>
+        <div><span>Страна регистрации</span><b>${countryFlag(p.regCountry)} ${escapeHtml(p.regCountry || '—')}</b></div>
+        <div><span>Текущая страна</span><b>${countryFlag(p.country)} ${escapeHtml(p.country || '—')}</b></div>
+        <div><span>Последний пинг</span><b>${ping}</b></div>
         <div><span>Банов</span><b>${formatNumber(p.banCount)}</b></div>
         <div><span>Пароль</span><b>${p.hasPassword ? 'задан' : 'нет'}</b></div>
         <div><span>Пароль изменён</span><b>${formatStamp(p.passwordChangedAt)}</b></div>
@@ -534,37 +731,44 @@ function renderPlayerDetail(body) {
           <small>Пароль хранится только как scrypt-хэш. Кнопка «Сбросить» создаст новый временный пароль и покажет его здесь.</small>
         </div>
         <div class="password-actions">
-          <button class="player-action" data-player-action="copy-password" data-hvid="${escapeHtml(p.hvid)}">Копировать пароль</button>
-          <button class="player-action danger" data-player-action="reset-password" data-hvid="${escapeHtml(p.hvid)}">Сбросить пароль</button>
+          <button class="player-action" data-player-action="copy-password" data-hvid="${id}">Копировать пароль</button>
+          <button class="player-action danger" data-player-action="reset-password" data-hvid="${id}">Сбросить пароль</button>
         </div>
       </div>
 
       <div class="player-actions">
-        <button class="player-action" data-player-action="copy-hvid" data-hvid="${escapeHtml(p.hvid)}">Копировать HVID</button>
-        <button class="player-action" data-player-action="copy-ip" data-hvid="${escapeHtml(p.hvid)}">Копировать IP</button>
-        <button class="player-action" data-player-action="add-gold" data-hvid="${escapeHtml(p.hvid)}">+ Голда</button>
-        <button class="player-action" data-player-action="remove-gold" data-hvid="${escapeHtml(p.hvid)}">− Голда</button>
-        <button class="player-action" data-player-action="clean-gold" data-hvid="${escapeHtml(p.hvid)}">Обнулить голду</button>
-        <button class="player-action" data-player-action="set-record" data-hvid="${escapeHtml(p.hvid)}">Поставить рекорд</button>
-        <button class="player-action" data-player-action="ban" data-hvid="${escapeHtml(p.hvid)}">Бан</button>
-        <button class="player-action" data-player-action="unban" data-hvid="${escapeHtml(p.hvid)}">Разбан</button>
-        <button class="player-action" data-player-action="kick" data-hvid="${escapeHtml(p.hvid)}">Кик</button>
-        <button class="player-action danger" data-player-action="wipe" data-hvid="${escapeHtml(p.hvid)}">Вайп</button>
-        <button class="player-action" data-player-action="rank-player" data-hvid="${escapeHtml(p.hvid)}">Player</button>
-        <button class="player-action" data-player-action="rank-moderator" data-hvid="${escapeHtml(p.hvid)}">Moderator</button>
-        <button class="player-action" data-player-action="rank-admin" data-hvid="${escapeHtml(p.hvid)}">Admin</button>
-        <button class="player-action" data-player-action="refresh" data-hvid="${escapeHtml(p.hvid)}">Обновить</button>
+        <button class="player-action" data-player-action="copy-hvid" data-hvid="${id}">Копировать HVID</button>
+        <button class="player-action" data-player-action="copy-ip" data-hvid="${id}">Копировать IP</button>
+        <button class="player-action" data-player-action="add-gold" data-hvid="${id}">+ Голда</button>
+        <button class="player-action" data-player-action="remove-gold" data-hvid="${id}">− Голда</button>
+        <button class="player-action" data-player-action="clean-gold" data-hvid="${id}">Обнулить голду</button>
+        <button class="player-action" data-player-action="set-record" data-hvid="${id}">Поставить рекорд</button>
+        <button class="player-action" data-player-action="ban" data-hvid="${id}">Бан</button>
+        <button class="player-action" data-player-action="unban" data-hvid="${id}">Разбан</button>
+        <button class="player-action" data-player-action="kick" data-hvid="${id}">Кик</button>
+        <button class="player-action danger" data-player-action="wipe" data-hvid="${id}">Вайп</button>
+        <button class="player-action danger-strong" data-player-action="ban-ip" data-hvid="${id}">Бан по IP</button>
+        <button class="player-action danger-strong" data-player-action="delete-account" data-hvid="${id}">Удалить аккаунт</button>
+        <button class="player-action" data-player-action="rank-player" data-hvid="${id}">Player</button>
+        <button class="player-action" data-player-action="rank-moderator" data-hvid="${id}">Moderator</button>
+        <button class="player-action" data-player-action="rank-admin" data-hvid="${id}">Admin</button>
+        <button class="player-action" data-player-action="refresh" data-hvid="${id}">Обновить</button>
       </div>
 
       <div class="player-event-panel">
         <label class="detail-label" for="playerEvent">Локальный эвент игроку</label>
         <select id="playerEvent">${eventOptions || '<option value="">Эвенты не загрузились</option>'}</select>
-        <button class="player-action" data-player-action="event" data-hvid="${escapeHtml(p.hvid)}">Запустить эвент</button>
+        <button class="player-action" data-player-action="event" data-hvid="${id}">Запустить эвент</button>
       </div>
 
       <div class="player-subsection">
         <h4>Активные эвенты</h4>
         <div class="player-event-chips">${activeEvents}</div>
+      </div>
+
+      <div class="player-subsection">
+        <h4>Журнал входов (последние 20)</h4>
+        ${loginLog ? `<div class="login-log">${loginLog}</div>` : '<p class="player-muted">Входов ещё не было.</p>'}
       </div>
 
       <div class="player-subsection">
@@ -669,6 +873,36 @@ async function playerAction(action, hvid) {
   if (action === 'wipe') {
     if (!window.confirm(`Полный вайп ${hvid}? Голда, рекорд, скины, ранг и пароль сбросятся.`)) return;
     return runPlayerCommand(`vipeaccount ${hvid}`, hvid);
+  }
+  if (action === 'ban-ip') {
+    if (!player.ip) {
+      notify('IP игрока неизвестен', 'error');
+      return;
+    }
+    const duration = window.prompt(`Время бана IP ${player.ip}: 30m, 2h, 7d, perm`, '7d');
+    if (!duration) return;
+    const reason = (window.prompt('Причина бана по IP:', 'нарушение правил') || '').trim() || 'без причины';
+    if (!window.confirm(`Забанить IP ${player.ip} на ${duration}? Под этим адресом не смогут играть и другие люди.`)) return;
+    return runPlayerCommand(`banip ${hvid} ${duration} ${reason}`, hvid);
+  }
+  if (action === 'delete-account') {
+    const reason = (window.prompt('Причина удаления (игрок увидит её при входе):', 'спам') || '').trim();
+    if (!reason) return;
+    if (!window.confirm(`Удалить аккаунт ${hvid} НАВСЕГДА из базы?\nПричина: ${reason}`)) return;
+    busy = true;
+    try {
+      const result = await API.command(`deleteaccount ${hvid} ${reason}`);
+      notify(result.output || 'Аккаунт удалён', 'success');
+      playerDetail = null;
+      playerTempPassword = '';
+      playerRows = [];
+      renderAdmin();
+    } catch (error) {
+      notify(error.message || 'Не удалось удалить аккаунт', 'error');
+    } finally {
+      busy = false;
+    }
+    return;
   }
   if (action.startsWith('rank-')) {
     const rank = action.slice(5);
