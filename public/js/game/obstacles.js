@@ -1,4 +1,91 @@
 /** Obstacles: gold bars, barriers, tanks, buses, the boss ball and drones. */
+
+// Дорожки и «планировщик проходимости».
+// Игрок всегда бежит в z = 0. Для каждого препятствия считается время (в кадрах),
+// когда оно дойдёт до игрока, и промежуток, в котором оно опасно. Перед созданием нового
+// препятствия проверяется, что игрок всё равно может пройти: по кадрам считается, на каких
+// дорожках он может оказаться, если на смену дорожки нужно HOP_FRAMES кадров (с запасом
+// на реакцию, реальная смена в игре быстрее). Если проход пропадает, препятствие не создаётся.
+const LANES = [-2, 0, 2];
+const HOP_FRAMES = 20; // время на смену дорожки: обе дорожки должны быть свободны
+const MARGIN = 3; // запас вокруг препятствия, кадры
+const HIT_HALF = 1.1; // половина зоны столкновения по z (как в Game.checkCollisions)
+const HIT_HALF_BALL = 1.8;
+const MAX_HORIZON = 700;
+const BLOCKING = new Set(['low', 'high', 'tank', 'bus', 'bossBall', 'drone']);
+const DEFAULT_SPEED = 0.45;
+
+function nearestLane(x) {
+  let best = LANES[0];
+  for (const lane of LANES) if (Math.abs(lane - x) < Math.abs(best - x)) best = lane;
+  return best;
+}
+
+/** Опасный промежуток препятствия (в кадрах до встречи с игроком). */
+function blockEvent(type, z, speedMul, lanes, speed) {
+  if (!BLOCKING.has(type)) return null; // золото ничего не закрывает
+  const velocity = Math.max(0.05, speed * speedMul);
+  const t = (0 - z) / velocity;
+  const half = (type === 'bossBall' ? HIT_HALF_BALL : HIT_HALF) / velocity;
+  return { lanes, t, from: t - half - MARGIN, to: t + half + MARGIN };
+}
+
+/**
+ * true, если идеальный игрок пройдёт все препятствия.
+ * state: { mask, history, freeRuns } — где игрок может быть сейчас, последние маски и
+ * сколько кадров подряд каждая дорожка уже свободна (см. трекер в createObstacles).
+ */
+function isPassable(events, state) {
+  const list = events.filter((e) => e.to >= 0 && e.from < MAX_HORIZON);
+  if (!list.length) return true;
+  const { mask: initialMask, history, freeRuns } = state;
+  const horizon = Math.min(MAX_HORIZON, Math.ceil(Math.max(...list.map((e) => e.to))) + HOP_FRAMES + 2);
+  const blocked = LANES.map(() => new Uint8Array(horizon + 1));
+  const prefix = LANES.map(() => new Int32Array(horizon + 2));
+  for (const event of list) {
+    const from = Math.max(1, Math.floor(event.from));
+    const to = Math.min(horizon, Math.ceil(event.to));
+    for (let l = 0; l < LANES.length; l++) {
+      if (!event.lanes.includes(LANES[l])) continue;
+      for (let f = from; f <= to; f++) blocked[l][f] = 1;
+    }
+  }
+  for (let l = 0; l < LANES.length; l++) {
+    for (let f = 0; f <= horizon; f++) prefix[l][f + 1] = prefix[l][f] + blocked[l][f];
+  }
+  // дорожка свободна в кадрах [from, to] (кадры до 0 берутся из freeRuns)
+  const isFree = (l, from, to) => {
+    if (from < 1) {
+      if (freeRuns[l] < 1 - from) return false;
+      from = 1;
+    }
+    return from > to || prefix[l][to + 1] - prefix[l][from] === 0;
+  };
+  const reach = new Uint8Array(horizon + 1);
+  reach[0] = initialMask;
+  const pastMask = (index) => {
+    const position = history.length - 1 + index; // index <= 0
+    return position >= 0 ? history[position] : initialMask;
+  };
+  for (let f = 1; f <= horizon; f++) {
+    let mask = 0;
+    for (let l = 0; l < LANES.length; l++) {
+      if ((reach[f - 1] & (1 << l)) && !blocked[l][f]) mask |= 1 << l;
+    }
+    const origin = f - HOP_FRAMES >= 0 ? reach[f - HOP_FRAMES] : pastMask(f - HOP_FRAMES);
+    for (let l = 0; l < LANES.length; l++) {
+      if (!(origin & (1 << l))) continue;
+      for (const m of [l - 1, l + 1]) {
+        if (m < 0 || m >= LANES.length) continue;
+        if (isFree(l, f - HOP_FRAMES + 1, f) && isFree(m, f - HOP_FRAMES + 1, f)) mask |= 1 << m;
+      }
+    }
+    reach[f] = mask;
+    if (mask === 0) return false;
+  }
+  return true;
+}
+
 export function createObstacles(scene, world) {
   const T = window.THREE;
 
@@ -17,8 +104,50 @@ export function createObstacles(scene, world) {
   const bossBallGeo = new T.SphereGeometry(0.85, 32, 32);
   const wheelGeo = new T.CylinderGeometry(0.35, 0.35, 0.25, 12);
 
+  // Шар занимает две дорожки: радиус 0.85 * 2.1 ≈ 1.8.
+  const BALL_SCALE = 2.1;
+  const BALL_Y = 0.85 * BALL_SCALE;
+
   const pool = { gold: [], low: [], high: [], tank: [], bus: [], bossBall: [], drone: [] };
   const items = [];
+
+  // Какие дорожки сейчас может занимать идеальный игрок (с учётом уже прошедших препятствий).
+  let reachMask = 7;
+  let reachHistory = [];
+  let freeRuns = [HOP_FRAMES, HOP_FRAMES, HOP_FRAMES];
+  let frameAccumulator = 0;
+  let lastSpeed = DEFAULT_SPEED;
+
+  function stepReach() {
+    const blockedNow = [false, false, false];
+    for (const object of items) {
+      const type = object.userData.type;
+      if (!BLOCKING.has(type)) continue;
+      const half = type === 'bossBall' ? HIT_HALF_BALL : HIT_HALF;
+      const velocity = Math.max(0.05, lastSpeed * (object.userData.speedMul || 1));
+      if (Math.abs(object.position.z) >= half + MARGIN * velocity) continue;
+      for (const lane of object.userData.lanes || [nearestLane(object.position.x)]) {
+        blockedNow[LANES.indexOf(lane)] = true;
+      }
+    }
+    for (let l = 0; l < LANES.length; l++) freeRuns[l] = blockedNow[l] ? 0 : freeRuns[l] + 1;
+    let mask = 0;
+    for (let l = 0; l < LANES.length; l++) {
+      if ((reachMask & (1 << l)) && !blockedNow[l]) mask |= 1 << l;
+    }
+    const origin = reachHistory.length >= HOP_FRAMES ? reachHistory[reachHistory.length - HOP_FRAMES] : reachMask;
+    for (let l = 0; l < LANES.length; l++) {
+      if (!(origin & (1 << l))) continue;
+      for (const m of [l - 1, l + 1]) {
+        if (m < 0 || m >= LANES.length) continue;
+        if (freeRuns[l] >= HOP_FRAMES && freeRuns[m] >= HOP_FRAMES) mask |= 1 << m;
+      }
+    }
+    if (mask === 0) mask = 7; // страховка: расчёт разошёлся с игрой, начинаем заново
+    reachHistory.push(mask);
+    if (reachHistory.length > HOP_FRAMES + 1) reachHistory.shift();
+    reachMask = mask;
+  }
 
   function makeGoldBar() {
     const object = new T.Mesh(goldGeo, goldMat);
@@ -198,7 +327,8 @@ export function createObstacles(scene, world) {
     release(object);
   }
 
-  function spawn(luck = 1) {
+  /** Выбирает тип, дорожку и скорость нового препятствия (пока без создания объекта). */
+  function rollPlan(luck) {
     const roll = Math.random();
     let type;
     let z = -70;
@@ -212,24 +342,75 @@ export function createObstacles(scene, world) {
     else if (roll < goldChance + 0.64) { type = 'bossBall'; z = -100; }
     else { type = 'drone'; z = -110; }
 
-    let lane = [-2, 0, 2][Math.floor(Math.random() * 3)];
+    let speedMul = 1;
+    if (type === 'tank') speedMul = 1.6 + Math.random() * 0.6;
+    else if (type === 'bus') speedMul = 1.3 + Math.random() * 0.5;
+    else if (type === 'bossBall') speedMul = 1.4;
+    else if (type === 'drone') speedMul = 1.8 + Math.random() * 0.4;
 
+    let x;
+    let lanes;
+    if (type === 'bossBall') {
+      // Только по бокам: левая пара дорожек (-2, 0) или правая (0, 2). По центру шар не появляется.
+      const left = Math.random() < 0.5;
+      x = left ? -1 : 1;
+      lanes = left ? [-2, 0] : [0, 2];
+    } else {
+      const lane = LANES[Math.floor(Math.random() * LANES.length)];
+      x = lane;
+      lanes = [lane];
+    }
+    return { type, z, x, lanes, speedMul };
+  }
+
+  function currentEvents(speed) {
+    const events = [];
+    for (const object of items) {
+      const type = object.userData.type;
+      const lanes = object.userData.lanes || [nearestLane(object.position.x)];
+      const event = blockEvent(type, object.position.z, object.userData.speedMul || 1, lanes, speed);
+      if (event) events.push(event);
+    }
+    return events;
+  }
+
+  function place(plan) {
+    const { type, z, x, lanes, speedMul } = plan;
     const object = acquire(type);
-    object.position.set(lane, 0, z);
+    object.position.set(x, 0, z);
     object.rotation.set(0, 0, 0);
+    object.userData.lanes = lanes;
 
     if (type === 'gold') object.position.y = 0.9;
-    if (type === 'bossBall') object.position.y = 0.9;
-    if (type === 'tank') object.userData.speedMul = 1.6 + Math.random() * 0.6;
-    if (type === 'bus') object.userData.speedMul = 1.3 + Math.random() * 0.5;
-    if (type === 'bossBall') object.userData.timeLeft = 240;
-    if (type === 'drone') object.userData.speedMul = 1.8 + Math.random() * 0.4;
+    if (type === 'bossBall') {
+      object.position.y = BALL_Y;
+      object.scale.set(BALL_SCALE, BALL_SCALE, BALL_SCALE);
+      object.userData.timeLeft = 240;
+      if (object.userData.roll) object.userData.roll.rotation.set(0, 0, 0);
+    }
+    if (type === 'tank' || type === 'bus' || type === 'drone') object.userData.speedMul = speedMul;
 
     items.push(object);
     return object;
   }
 
+  function spawn(luck = 1, speed = DEFAULT_SPEED) {
+    const events = currentEvents(speed);
+    for (let attempt = 0; attempt < 12; attempt++) {
+      const plan = rollPlan(luck);
+      if (plan.type !== 'gold') {
+        const candidate = blockEvent(plan.type, plan.z, plan.speedMul, plan.lanes, speed);
+        if (!isPassable([...events, candidate], { mask: reachMask, history: reachHistory, freeRuns })) continue;
+      }
+      return place(plan);
+    }
+    // Ничего безопасного не нашлось: вместо препятствия появляется золото.
+    const lane = LANES[Math.floor(Math.random() * LANES.length)];
+    return place({ type: 'gold', z: -70, x: lane, lanes: [lane], speedMul: 1 });
+  }
+
   function update(dt, speed) {
+    lastSpeed = speed;
     for (let i = items.length - 1; i >= 0; i--) {
       const object = items[i];
       const type = object.userData.type;
@@ -257,12 +438,25 @@ export function createObstacles(scene, world) {
       if (type === 'gold') object.rotation.y += 0.08;
       if (object.position.z > 16) remove(object);
     }
+
+    frameAccumulator += dt;
+    while (frameAccumulator >= 1) {
+      stepReach();
+      frameAccumulator -= 1;
+    }
   }
 
   function reset() {
     for (const object of items.slice()) release(object);
     items.length = 0;
+    reachMask = 7;
+    reachHistory = [];
+    freeRuns = [HOP_FRAMES, HOP_FRAMES, HOP_FRAMES];
+    frameAccumulator = 0;
   }
 
   return { items, spawn, update, remove, reset, release };
 }
+
+// Для тестов проходимости.
+export const __planner = { LANES, HOP_FRAMES, MARGIN, blockEvent, isPassable };
