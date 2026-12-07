@@ -8,6 +8,15 @@ import { createObstacles } from './obstacles.js';
 
 const MODE = { MENU: 'menu', PLAY: 'play', PAUSE: 'pause', OVER: 'over', HALT: 'halt' };
 
+// Вступление перед забегом (в кадрах при 60 fps): машет рукой лицом к камере, затем разворачивается и бежит вперёд.
+const INTRO_WAVE_FRAMES = 70;
+const INTRO_TURN_FRAMES = 28;
+const WAVE_ARM_ANGLE = 2.55;
+
+// Зоны столкновения: по умолчанию 0.9 по x и 1.1 по z, шар на две дорожки шире.
+const HIT_DEFAULT = { x: 0.9, z: 1.1 };
+const HIT_BALL = { x: 1.5, z: 1.8 };
+
 let lossAudio = null;
 function playLossSound() {
   try {
@@ -28,6 +37,7 @@ export class Game {
     this.skin = skin;
     this.ready = false;
     this.haltRequested = false;
+    this.intro = null;
 
     this.onScore = null;
     this.onGold = null;
@@ -62,6 +72,8 @@ export class Game {
     this.obstacles = createObstacles(this.scene, this.world);
 
     this.player = buildPlayer(this.skin);
+    // Поворот по Y применяется первым, наклон при подкате остаётся «вперёд» относительно персонажа.
+    this.player.group.rotation.order = 'YXZ';
     this.scene.add(this.player.group);
 
     this.clock = new T.Clock();
@@ -100,6 +112,8 @@ export class Game {
     this.clock.getDelta();
     this.camera.position.set(0, 5, 9);
     this.camera.lookAt(0, 1.2, 0);
+    // Сначала вступление: персонаж лицом к камере машет рукой, потом разворачивается и бежит.
+    this.intro = { t: 0 };
     this.onStart?.();
   }
 
@@ -141,6 +155,7 @@ export class Game {
 
   resetRun() {
     this.obstacles?.reset();
+    this.intro = null;
     this.laneIndex = 1;
     this.targetX = 0;
     this.speed = CONFIG.economy.baseSpeed;
@@ -188,6 +203,7 @@ export class Game {
     const rotation = this.player.group.rotation.clone();
     this.scene.remove(this.player.group);
     this.player = buildPlayer(skinId);
+    this.player.group.rotation.order = 'YXZ';
     this.player.group.position.copy(position);
     this.player.group.rotation.copy(rotation);
     this.scene.add(this.player.group);
@@ -216,13 +232,59 @@ export class Game {
     legR.rotation.x = -Math.sin(this.menuPhase * 2) * 0.05;
     armL.rotation.x = -Math.sin(this.menuPhase * 2) * 0.08;
     armR.rotation.x = Math.sin(this.menuPhase * 2) * 0.08;
+    armL.rotation.z = 0;
+    armR.rotation.z = 0;
 
     this.camera.position.x = Math.sin(this.menuPhase * 0.5) * 3;
     this.camera.position.z = 6 + Math.cos(this.menuPhase * 0.5) * 0.5;
     this.camera.lookAt(0, 1.4, 0);
   }
 
+  /** Вступление: машет рукой лицом к камере, разворачивается и только потом начинается бег. */
+  tickIntro(dt) {
+    const intro = this.intro;
+    intro.t += dt;
+    const { group, legL, legR, armL, armR } = this.player;
+
+    legL.rotation.x = 0;
+    legR.rotation.x = 0;
+    armL.rotation.x = 0;
+    armR.rotation.x = 0;
+    group.rotation.x = 0;
+    group.rotation.z = 0;
+
+    if (intro.t < INTRO_WAVE_FRAMES) {
+      const lift = Math.min(1, intro.t / 12);
+      const wave = Math.sin(intro.t * 0.45) * 0.35;
+      group.rotation.y = Math.sin(intro.t * 0.05) * 0.12;
+      armR.rotation.z = (WAVE_ARM_ANGLE + wave) * lift;
+      group.position.y = Math.abs(Math.sin(intro.t * 0.45)) * 0.03;
+      return;
+    }
+
+    if (intro.t < INTRO_WAVE_FRAMES + INTRO_TURN_FRAMES) {
+      const p = (intro.t - INTRO_WAVE_FRAMES) / INTRO_TURN_FRAMES;
+      const eased = p * p * (3 - 2 * p);
+      group.rotation.y = Math.PI * eased;
+      armR.rotation.z = WAVE_ARM_ANGLE * (1 - eased);
+      group.position.y = 0;
+      return;
+    }
+
+    // Вступление закончено: смотрит вперёд (от камеры), бег начинается.
+    group.rotation.y = Math.PI;
+    armR.rotation.z = 0;
+    group.position.y = 0;
+    this.intro = null;
+    this.clock.getDelta();
+  }
+
   tickPlay(dt) {
+    if (this.intro) {
+      this.tickIntro(dt);
+      return;
+    }
+
     const economy = CONFIG.economy;
     const modifiers = this.getModifiers();
     const snowy = modifiers.snow;
@@ -314,7 +376,7 @@ export class Game {
     this.spawnTimer += dt;
     if (this.spawnTimer > spawnThreshold) {
       this.spawnTimer = 0;
-      this.obstacles.spawn(modifiers.luck);
+      this.obstacles.spawn(modifiers.luck, this.speed);
     }
 
     this.obstacles.update(dt, this.speed);
@@ -329,9 +391,10 @@ export class Game {
       const object = this.obstacles.items[i];
       const type = object.userData.type;
 
+      const hit = type === 'bossBall' ? HIT_BALL : HIT_DEFAULT;
       const dz = Math.abs(object.position.z - player.position.z);
       const dx = Math.abs(object.position.x - player.position.x);
-      if (dz >= 1.1 || dx >= 0.9) continue;
+      if (dz >= hit.z || dx >= hit.x) continue;
 
       if (type === 'gold') {
         const value = 1;
@@ -376,36 +439,40 @@ export class Game {
   }
 
   // ---------------------------------------------------------------- input
+  canControl() {
+    return this.mode === MODE.PLAY && !this.intro;
+  }
+
   moveLeft() {
-    if (this.mode !== MODE.PLAY || this.laneIndex <= 0) return;
+    if (!this.canControl() || this.laneIndex <= 0) return;
     this.laneIndex -= 1;
     this.targetX = [-2, 0, 2][this.laneIndex];
     vibrate(8);
   }
 
   moveRight() {
-    if (this.mode !== MODE.PLAY || this.laneIndex >= 2) return;
+    if (!this.canControl() || this.laneIndex >= 2) return;
     this.laneIndex += 1;
     this.targetX = [-2, 0, 2][this.laneIndex];
     vibrate(8);
   }
 
   jump() {
-    if (this.mode !== MODE.PLAY || this.isJumping || this.isSliding) return;
+    if (!this.canControl() || this.isJumping || this.isSliding) return;
     this.vy = CONFIG.economy.jumpPower;
     this.isJumping = true;
     vibrate(10);
   }
 
   slide() {
-    if (this.mode !== MODE.PLAY || this.isJumping || this.isSliding) return;
+    if (!this.canControl() || this.isJumping || this.isSliding) return;
     this.isSliding = true;
     this.slideTimer = CONFIG.economy.slideDuration;
     vibrate(10);
   }
 
   useKumys() {
-    if (this.mode !== MODE.PLAY || !this.kumysReady || this.kumysActive) return;
+    if (!this.canControl() || !this.kumysReady || this.kumysActive) return;
     this.kumysReady = false;
     this.kumysActive = true;
     this.kumysTimer = CONFIG.economy.kumysDuration;
