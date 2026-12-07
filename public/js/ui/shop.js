@@ -4,6 +4,8 @@ import { state, setProfile, goldBalance } from '../core/state.js';
 import { API } from '../net/api.js';
 import { notify } from './notifications.js';
 import { showScreen } from './screens.js';
+import { ABILITIES } from '../game/abilities.js';
+import { ensureAbilityCss } from './ability.js';
 
 let activeTab = 'skins';
 let busy = false;
@@ -11,6 +13,7 @@ let handlers = {};
 
 export function initShop(options = {}) {
   handlers = options;
+  ensureAbilityCss();
   $('#shopTabs')?.addEventListener('click', (event) => {
     const button = event.target.closest('.tab');
     if (!button) return;
@@ -76,6 +79,9 @@ export function refreshShop() {
   if (activeTab === 'skins') {
     const body = $('#shopBody');
     if (body) renderSkins(body);
+  } else if (activeTab === 'abilities') {
+    const body = $('#shopBody');
+    if (body) renderAbilities(body);
   }
 }
 
@@ -86,21 +92,49 @@ export function renderShop() {
 
   if (activeTab === 'skins') renderSkins(body);
   else if (activeTab === 'promo') renderPromo(body);
-  else if (activeTab === 'gold') {
+  else if (activeTab === 'abilities') renderAbilities(body);
+  else {
     body.innerHTML = `
       <div class="coming-soon">
         <span class="emoji">${goldIcon(52)}</span>
         <h3>COMING SOON</h3>
         <p>Паки голды уже есть в админке. Отдельный магазин голды появится позже.</p>
       </div>`;
-  } else {
-    body.innerHTML = `
-      <div class="coming-soon">
-        <span class="emoji">✨</span>
-        <h3>COMING SOON</h3>
-        <p>Способности появятся в следующем обновлении.</p>
-      </div>`;
   }
+}
+
+function renderAbilities(body) {
+  const owned = new Set(state.profile?.skins || []);
+  const skins = CONFIG.skins || [];
+  const rows = skins.map((skin) => {
+    const ability = ABILITIES[skin.id];
+    const isOwned = owned.has(skin.id);
+    const title = ability ? escapeHtml(ability.name) : 'Без способности';
+    const desc = ability ? escapeHtml(ability.desc) : 'Обычный бегун: только кумыс.';
+    return `
+      <div class="ability-card ${isOwned ? '' : 'locked'}">
+        <div class="ab-card-icon">${ability ? '⚡' : '—'}</div>
+        <div>
+          <div class="ab-card-name">${title}</div>
+          <div class="ab-card-skin">${escapeHtml(skin.name)}${isOwned ? '' : ' · скин не куплен'}</div>
+          <div class="ab-card-desc">${desc}</div>
+        </div>
+      </div>`;
+  }).join('');
+
+  body.innerHTML = `
+    <div class="ability-list">
+      <div class="ability-card">
+        <div class="ab-card-icon">🥛</div>
+        <div>
+          <div class="ab-card-name">Кумыс (у всех скинов)</div>
+          <div class="ab-card-skin">Пробел на ПК или двойной тап</div>
+          <div class="ab-card-desc">Работает у каждого скина отдельно от способности скина.</div>
+        </div>
+      </div>
+      ${rows || '<div class="coming-soon"><h3>Скины не загрузились</h3><p>Нет связи с сервером.</p></div>'}
+      <p class="settings-note">Способность скина включается кнопкой ⚡ справа внизу или клавишей H.</p>
+    </div>`;
 }
 
 function renderSkins(body) {
@@ -118,6 +152,7 @@ function renderSkins(body) {
     const isEquipped = profile?.skin === skin.id;
     const cls = ['skin-card', isEquipped ? 'equipped' : isOwned ? 'owned' : 'locked'].join(' ');
     const background = skin.id.includes('gold') ? '#ffd700' : skin.id.includes('man') ? '#1a1a1a' : skin.id === 'golda' ? '#6b4a3a' : '#e0ac8a';
+    const ability = ABILITIES[skin.id];
     const action = isEquipped
       ? '<span class="skin-action equipped">Надето ✓</span>'
       : isOwned
@@ -130,6 +165,7 @@ function renderSkins(body) {
         <div class="skin-info">
           <div class="skin-name">${escapeHtml(skin.name)}</div>
           <div class="skin-desc">${escapeHtml(skin.desc || '')}</div>
+          ${ability ? `<div class="skin-desc ability-line">⚡ ${escapeHtml(ability.name)}</div>` : ''}
         </div>
         ${action}
       </div>`;
