@@ -6,6 +6,8 @@ import { notify } from './notifications.js';
 let active = false;
 let pending = null;
 
+const MIN_PASSWORD = 6;
+
 /**
  * Blocking first-run password setup. Called after login when profile.hasPassword
  * is false. The overlay cannot be closed until the password is set.
@@ -26,14 +28,15 @@ export function ensurePassword() {
   error.textContent = '';
   input.value = '';
   confirm.value = '';
+  input.placeholder = `Пароль (минимум ${MIN_PASSWORD} символов)`;
   input.focus();
 
   const submit = async () => {
     if (button.disabled) return;
     const password = input.value;
     const again = confirm.value;
-    if (password.length < 4) {
-      error.textContent = 'Пароль должен быть не короче 4 символов.';
+    if (password.length < MIN_PASSWORD) {
+      error.textContent = `Пароль должен быть не короче ${MIN_PASSWORD} символов.`;
       input.focus();
       return;
     }
