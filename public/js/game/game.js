@@ -1,5 +1,6 @@
 import { CONFIG } from '../core/config.js';
-import { eventModifiers } from '../core/state.js';
+import { eventModifiers, state } from '../core/state.js';
+import { API } from '../net/api.js';
 import { hooks } from '../core/hooks.js';
 import { vibrate } from '../core/utils.js';
 import { buildPlayer } from './player.js';
@@ -123,7 +124,16 @@ export class Game {
     this.camera.lookAt(0, 1.2, 0);
     // Сначала вступление: персонаж лицом к камере машет рукой, потом разворачивается и бежит.
     this.intro = { t: 0 };
+    this.beginServerRun();
     this.onStart?.();
+  }
+
+  /** Сообщает серверу о начале забега. Результат принимается только с этим runId. */
+  beginServerRun() {
+    state.runId = '';
+    API.runStart()
+      .then((result) => { state.runId = result?.runId || ''; })
+      .catch((error) => console.warn('[run] start failed:', error?.message || error));
   }
 
   pause() {
