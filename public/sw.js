@@ -1,5 +1,5 @@
 /* Service worker: app shell cache. Network-first for code so OTA/server fixes apply. */
-const CACHE = 'golda-shell-v1.2.0';
+const CACHE = 'golda-shell-v1.3.0';
 
 const CORE = [
   './',
@@ -28,12 +28,16 @@ const CORE = [
   'js/game/player.js',
   'js/game/world.js',
   'js/game/obstacles.js',
+  'js/game/abilities.js',
   'js/game/game.js',
   'js/ui/hud.js',
   'js/ui/screens.js',
   'js/ui/shop.js',
   'js/ui/casino.js',
   'js/ui/admin.js',
+  'js/ui/ability.js',
+  'js/ui/leaderboard.js',
+  'js/ui/music.js',
   'js/ui/event-icons.js',
   'js/ui/notifications.js',
   'js/ui/fatal.js',
@@ -71,6 +75,9 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/api/')) return;
   if (url.pathname.startsWith('/updates/')) return;
   if (url.pathname === '/vendor/three.min.js') return;
+  // Музыка идёт напрямую с сервера (с поддержкой перемотки), в кеш приложения не кладём.
+  if (url.pathname.includes('/assets/songs/')) return;
+  if (request.headers.has('range')) return;
 
   if (request.mode === 'navigate') {
     event.respondWith((async () => {
