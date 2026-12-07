@@ -1,12 +1,13 @@
 import { $ } from '../core/utils.js';
 import { bus } from '../core/bus.js';
-import { state } from '../core/state.js';
+import { state, clearSession } from '../core/state.js';
 import { Connection } from '../net/connection.js';
 import { App } from '../core/app.js';
 
 let banInterval = null;
 let fatalShown = false;
 let banShown = false;
+let deletedShown = false;
 
 function hideAll() {
   document.querySelectorAll('.screen').forEach((screen) => screen.classList.add('hidden'));
@@ -57,6 +58,46 @@ function formatLeft(ms) {
   return `${minutes} мин ${seconds} сек`;
 }
 
+/** Табличка «Ваш аккаунт удалён»: дата, причина, HVID. После ОК старая сессия стирается, игра создаёт новый аккаунт. */
+export function showDeleted(info = {}) {
+  if (deletedShown) return;
+  deletedShown = true;
+  fatalShown = true;
+  state.connection = 'kicked';
+  stopEverything();
+  hideAll();
+
+  let overlay = document.getElementById('deletedOverlay');
+  if (!overlay) {
+    overlay = document.createElement('div');
+    overlay.id = 'deletedOverlay';
+    overlay.className = 'overlay';
+    overlay.innerHTML = `
+      <div class="ban-card">
+        <div class="ban-icon">🗑️</div>
+        <h2>АККАУНТ УДАЛЁН</h2>
+        <p class="ban-reason">Причина: <b id="deletedReason">—</b></p>
+        <p class="ban-timer">Дата удаления: <b id="deletedDate">—</b></p>
+        <p class="ban-timer">HVID: <b id="deletedHvid">—</b></p>
+        <p class="ban-timer">Аккаунт полностью удалён с сервера. После нажатия ОК можно начать заново с новым аккаунтом.</p>
+        <button id="deletedOk" class="btn btn-danger">ОК</button>
+      </div>`;
+    (document.getElementById('app') || document.body).appendChild(overlay);
+  }
+  const at = Number(info.deletedAt) || Date.now();
+  overlay.querySelector('#deletedReason').textContent = info.reason || 'без причины';
+  overlay.querySelector('#deletedDate').textContent = new Date(at).toLocaleString('ru-RU', {
+    day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
+  });
+  overlay.querySelector('#deletedHvid').textContent = info.hvid || '—';
+  overlay.classList.remove('hidden');
+  document.body.classList.add('crashed');
+  overlay.querySelector('#deletedOk').onclick = () => {
+    clearSession();
+    window.location.reload();
+  };
+}
+
 export function fatal(title, text, code = '') {
   if (fatalShown) return;
   fatalShown = true;
@@ -89,3 +130,9 @@ export function bindBanButton() {
     try { window.navigator.app?.exitApp?.(); } catch { /* ignore */ }
   });
 }
+
+bus.on('server:deleted', (info) => showDeleted(info));
+bus.on('server:ipban', (info) => showBan({
+  until: Number(info?.until) || 0,
+  reason: `IP-адрес заблокирован: ${info?.reason || 'без причины'}`,
+}));
