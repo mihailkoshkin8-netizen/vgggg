@@ -5,6 +5,8 @@ import { vibrate } from '../core/utils.js';
 import { buildPlayer } from './player.js';
 import { createWorld } from './world.js';
 import { createObstacles } from './obstacles.js';
+import { AbilityController, ABILITY_KEY } from './abilities.js';
+import { createAbilityUi } from '../ui/ability.js';
 
 const MODE = { MENU: 'menu', PLAY: 'play', PAUSE: 'pause', OVER: 'over', HALT: 'halt' };
 
@@ -38,6 +40,8 @@ export class Game {
     this.ready = false;
     this.haltRequested = false;
     this.intro = null;
+    this.abilities = null;
+    this.abilityUi = null;
 
     this.onScore = null;
     this.onGold = null;
@@ -75,6 +79,11 @@ export class Game {
     // Поворот по Y применяется первым, наклон при подкате остаётся «вперёд» относительно персонажа.
     this.player.group.rotation.order = 'YXZ';
     this.scene.add(this.player.group);
+
+    // Способность скина: кнопка ⚡ на телефоне и клавиша H на ПК.
+    this.abilities = new AbilityController(this);
+    this.abilities.setSkin(this.skin);
+    this.abilityUi = createAbilityUi({ onPress: () => this.abilities.activate() });
 
     this.clock = new T.Clock();
     this.menuPhase = 0;
@@ -140,6 +149,7 @@ export class Game {
     this.mode = MODE.HALT;
     if (this.raf) cancelAnimationFrame(this.raf);
     this.raf = null;
+    this.abilityUi?.hide();
   }
 
   startLoop() {
@@ -155,6 +165,7 @@ export class Game {
 
   resetRun() {
     this.obstacles?.reset();
+    this.abilities?.reset();
     this.intro = null;
     this.laneIndex = 1;
     this.targetX = 0;
@@ -179,6 +190,7 @@ export class Game {
     this.kumysGlowOn = false;
 
     if (this.player) {
+      this.player.group.visible = true;
       this.player.group.position.set(0, 0, 0);
       this.player.group.rotation.set(0, 0, 0);
       this.player.legL.rotation.set(0, 0, 0);
@@ -207,10 +219,12 @@ export class Game {
     this.player.group.position.copy(position);
     this.player.group.rotation.copy(rotation);
     this.scene.add(this.player.group);
+    this.abilities?.setSkin(skinId);
   }
 
   // ---------------------------------------------------------------- loop
   tick(dt) {
+    this.abilityUi?.update(this.abilities, this.mode, this.intro);
     if (this.mode === MODE.MENU) {
       this.tickMenu(dt);
       return;
@@ -290,8 +304,9 @@ export class Game {
     const snowy = modifiers.snow;
     if (this.world.isSnowy() !== snowy) this.world.setSnow(snowy);
 
+    const ability = this.abilities.update(dt);
     this.baseSpeed = economy.baseSpeed + this.score * 0.0006;
-    this.speed = Math.min(this.baseSpeed, economy.maxSpeed);
+    this.speed = Math.min(this.baseSpeed, economy.maxSpeed) * ability.speedMul;
 
     this.score += this.speed * dt * 0.3;
     const floorScore = Math.floor(this.score);
@@ -371,21 +386,40 @@ export class Game {
       this.player.group.rotation.x = 0;
     }
 
+    // способность: позы, высота прыжка, видимость персонажа
+    this.abilities.applyPose(this.player);
+    if (ability.positionY !== null) this.player.group.position.y = ability.positionY;
+    this.player.group.visible = !ability.hidePlayer;
+
     // spawning
     const spawnThreshold = Math.max(10, 45 - this.speed * 20);
     this.spawnTimer += dt;
     if (this.spawnTimer > spawnThreshold) {
       this.spawnTimer = 0;
-      this.obstacles.spawn(modifiers.luck, this.speed);
+      if (ability.suppressBlockers) {
+        // Пока действует «чистая дорога», появляется только золото.
+        if (Math.random() < 0.5) this.obstacles.spawnGold(undefined, -70);
+      } else {
+        this.obstacles.spawn(modifiers.luck, this.speed);
+      }
+      if (ability.extraGold && Math.random() < 0.4) this.obstacles.spawnGold(undefined, -70);
     }
 
-    this.obstacles.update(dt, this.speed);
+    const pull = ability.magnet ? { x: this.player.group.position.x, range: 32 } : null;
+    this.obstacles.update(dt, this.speed, pull);
     this.world.update(dt, this.speed);
 
-    if (this.checkCollisions(modifiers)) return;
+    this.setGlow(Boolean(this.kumysActive || ability.glow));
+    if (this.checkCollisions(modifiers, ability)) return;
   }
 
-  checkCollisions(modifiers) {
+  /** Скорость без множителей способностей (нужна, когда способность заканчивается). */
+  normalSpeed() {
+    const economy = CONFIG.economy;
+    return Math.min(economy.baseSpeed + this.score * 0.0006, economy.maxSpeed);
+  }
+
+  checkCollisions(modifiers, ability = { ghost: false, immune: false, absorb: false, goldAnyLane: false }) {
     const player = this.player.group;
     for (let i = this.obstacles.items.length - 1; i >= 0; i--) {
       const object = this.obstacles.items[i];
@@ -394,7 +428,8 @@ export class Game {
       const hit = type === 'bossBall' ? HIT_BALL : HIT_DEFAULT;
       const dz = Math.abs(object.position.z - player.position.z);
       const dx = Math.abs(object.position.x - player.position.x);
-      if (dz >= hit.z || dx >= hit.x) continue;
+      const reachX = type === 'gold' && ability.goldAnyLane ? Infinity : hit.x;
+      if (dz >= hit.z || dx >= reachX) continue;
 
       if (type === 'gold') {
         const value = 1;
@@ -406,8 +441,21 @@ export class Game {
         continue;
       }
 
-      if (modifiers.immunity || this.kumysActive) {
+      // Прыжок и бусик: препятствия не действуют, золото собирается.
+      if (ability.ghost) continue;
+
+      if (modifiers.immunity || this.kumysActive || ability.immune) {
         this.obstacles.remove(object);
+        continue;
+      }
+
+      // Золотой таран: препятствие не убивает, а даёт +1 голды.
+      if (ability.absorb) {
+        const gained = Math.max(1, Math.round(1 * modifiers.gold));
+        this.runGold += gained;
+        this.onGold?.(this.runGold);
+        this.obstacles.remove(object);
+        vibrate(8);
         continue;
       }
 
@@ -458,14 +506,14 @@ export class Game {
   }
 
   jump() {
-    if (!this.canControl() || this.isJumping || this.isSliding) return;
+    if (!this.canControl() || this.abilities?.state.lockActions || this.isJumping || this.isSliding) return;
     this.vy = CONFIG.economy.jumpPower;
     this.isJumping = true;
     vibrate(10);
   }
 
   slide() {
-    if (!this.canControl() || this.isJumping || this.isSliding) return;
+    if (!this.canControl() || this.abilities?.state.lockActions || this.isJumping || this.isSliding) return;
     this.isSliding = true;
     this.slideTimer = CONFIG.economy.slideDuration;
     vibrate(10);
@@ -527,6 +575,7 @@ export class Game {
       else if (event.code === 'ArrowUp' || event.code === 'KeyW') this.jump();
       else if (event.code === 'ArrowDown' || event.code === 'KeyS') this.slide();
       else if (event.code === 'Space') this.useKumys();
+      else if (event.code === ABILITY_KEY) this.abilities?.activate();
       else return;
       event.preventDefault();
     }
