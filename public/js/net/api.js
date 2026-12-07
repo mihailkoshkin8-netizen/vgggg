@@ -1,5 +1,6 @@
 import { CONFIG } from '../core/config.js';
 import { state } from '../core/state.js';
+import { bus } from '../core/bus.js';
 
 export class ApiError extends Error {
   constructor(status, code, message, data) {
@@ -27,6 +28,9 @@ export class AuthError extends ApiError {
   }
 }
 
+// Время ответа сервера (мс) последнего успешного запроса: уходит на сервер как «пинг» игрока.
+let lastRtt = 0;
+
 function url(path) {
   return `${CONFIG.api.base}${path}`;
 }
@@ -38,6 +42,7 @@ async function request(path, { method = 'GET', body = null, auth = true, timeout
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
+  const startedAt = performance.now();
 
   let response;
   try {
@@ -54,6 +59,7 @@ async function request(path, { method = 'GET', body = null, auth = true, timeout
     throw new ApiError(0, 'network', 'Нет соединения с сервером');
   }
   clearTimeout(timer);
+  if (response.ok) lastRtt = Math.max(1, Math.round(performance.now() - startedAt));
 
   let payload = null;
   const text = await response.text();
@@ -70,6 +76,14 @@ async function request(path, { method = 'GET', body = null, auth = true, timeout
   const data = payload || {};
   if (response.status === 401) throw new AuthError(data.message);
   if (response.status === 403 && data.error === 'banned') throw new BanError(data);
+  if (response.status === 403 && data.error === 'account_deleted') {
+    bus.emit('server:deleted', data);
+    throw new ApiError(403, 'account_deleted', data.message || 'Ваш аккаунт удалён', data);
+  }
+  if (response.status === 403 && data.error === 'ip_banned') {
+    bus.emit('server:ipban', data);
+    throw new ApiError(403, 'ip_banned', data.message || 'Ваш IP заблокирован', data);
+  }
   throw new ApiError(response.status, data.error || `http_${response.status}`, data.message || 'Ошибка сервера', data);
 }
 
@@ -77,10 +91,10 @@ export const API = {
   health: () => request('/api/health', { auth: false, timeout: 6000 }),
   config: () => request('/api/config', { auth: false }),
   authStart: (deviceId) => request('/api/auth/start', { method: 'POST', auth: false, body: { deviceId } }),
-  login: (hvid, password) => request('/api/auth/login', { method: 'POST', auth: false, body: { hvid, password } }),
+  login: (hvid, password) => request('/api/auth/login', { method: 'POST', auth: false, body: { hvid, password, deviceId: state.deviceId } }),
   setPassword: (password, oldPassword) => request('/api/auth/set-password', { method: 'POST', body: { password, oldPassword } }),
   me: () => request('/api/me'),
-  state: () => request('/api/state'),
+  state: () => request(lastRtt > 0 ? `/api/state?ping=${lastRtt}` : '/api/state'),
   finishRun: (payload) => request('/api/run/finish', { method: 'POST', body: payload }),
   buySkin: (skinId) => request('/api/shop/buy', { method: 'POST', body: { skinId } }),
   equipSkin: (skinId) => request('/api/shop/equip', { method: 'POST', body: { skinId } }),
@@ -89,6 +103,7 @@ export const API = {
   adminEvent: (payload) => request('/api/admin/event', { method: 'POST', body: payload }),
   command: (line) => request('/api/admin/command', { method: 'POST', body: { line } }),
   adminStorage: () => request('/api/admin/storage'),
+  adminServerStats: () => request('/api/admin/server-stats', { timeout: 6000 }),
   adminExportDb: () => request('/api/admin/db/export'),
   adminBackup: () => request('/api/admin/db/backup', { method: 'POST' }),
   adminPlayers: (search = '') => request(`/api/admin/players?search=${encodeURIComponent(search)}`),
