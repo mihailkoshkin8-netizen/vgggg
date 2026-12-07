@@ -1590,12 +1590,13 @@ function countReq(n) {
 }
 // ---------- лимиты забега (подберите под вашу игру) ----------
 const RUN_LIMITS = {
-  minRunMs: 3000,
+  minRunMs: 4000,
   maxElapsedMs: 15 * 60000,
   firstRunMs: 120000,
-  maxSpeed: 40,
-  goldPerDist: 0.25,
-  goldFlat: 100,
+  maxSpeed: 100, // дистанции в секунду (макс. скорость игры ~40, с бусиком x2)
+  goldPerDist: 0.1,
+  goldPerSec: 20, // золото в секунду с учётом способностей (ряды, линия, магнит)
+  goldFlat: 40,
 };
 function isPrivateIp(ip) {
   return !ip || ip === '::1' || ip.startsWith('127.') || ip.startsWith('10.') || ip.startsWith('192.168.')
@@ -1848,7 +1849,7 @@ async function handle(req, res, url, db) {
     const elapsed = Math.min(since, RUN_LIMITS.maxElapsedMs);
     const goldMult = Math.max(1, modifiers(db, user).gold);
     const maxDist = Math.ceil((elapsed / 1000) * RUN_LIMITS.maxSpeed);
-    const maxGold = Math.ceil((maxDist * RUN_LIMITS.goldPerDist + RUN_LIMITS.goldFlat) * goldMult);
+    const maxGold = Math.ceil((maxDist * RUN_LIMITS.goldPerDist + (elapsed / 1000) * RUN_LIMITS.goldPerSec + RUN_LIMITS.goldFlat) * goldMult);
     let distance = Math.max(0, Math.trunc(Number(body.distance) || 0));
     let gold = Math.max(0, Math.trunc(Number(body.gold) || 0));
     if (distance > maxDist || gold > maxGold) {
