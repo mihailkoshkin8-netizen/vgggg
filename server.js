@@ -253,6 +253,7 @@ function defaultDb() {
     promos: {},
     deleted: {},
     ipBans: {},
+    audit: [],
     meta: { version: '1.0.0', bootAt: Date.now() },
   };
 }
@@ -283,7 +284,10 @@ function migrate(db) {
     if (!Number.isFinite(user.lastPing)) user.lastPing = 0;
     if (!Number.isFinite(user.pingAt)) user.pingAt = 0;
     if (!Number.isFinite(user.lastLoginAt)) user.lastLoginAt = 0;
+    if (typeof user.lbHidden !== 'boolean') user.lbHidden = false;
+    if (!Number.isFinite(user.suspicion)) user.suspicion = 0;
   }
+  if (!db.meta.lbSalt) db.meta.lbSalt = require('node:crypto').randomBytes(12).toString('hex');
   return db;
 }
 function readJson(file) {
@@ -482,6 +486,9 @@ function createUser(db, deviceId) {
     lastPing: 0,
     pingAt: 0,
     lastLoginAt: 0,
+    lbHidden: false,
+    suspicion: 0,
+    run: null,
     banCount: 0,
     banHistory: [],
     passwordChangedAt: 0,
@@ -503,6 +510,11 @@ function createSession(db, user) {
     kickSeq: user.kickSeq,
     createdAt: Date.now(),
   };
+  // Не больше 8 живых сессий на аккаунт: самые старые закрываются.
+  const mine = Object.entries(db.sessions)
+    .filter(([, session]) => session.hvid === user.hvid)
+    .sort((a, b) => a[1].createdAt - b[1].createdAt);
+  while (mine.length > 8) delete db.sessions[mine.shift()[0]];
   return token;
 }
 function publicProfile(user) {
@@ -640,6 +652,12 @@ const MIME = {
   '.woff2': 'font/woff2',
   '.mp3': 'audio/mpeg',
   '.ogg': 'audio/ogg',
+  '.opus': 'audio/ogg',
+  '.wav': 'audio/wav',
+  '.m4a': 'audio/mp4',
+  '.aac': 'audio/aac',
+  '.flac': 'audio/flac',
+  '.webm': 'audio/webm',
 };
 function sendJson(res, status, data) {
   const body = JSON.stringify(data);
@@ -697,12 +715,35 @@ function serveFile(req, res, filePath) {
   const ext = path.extname(filePath).toLowerCase();
   const type = MIME[ext] || 'application/octet-stream';
   const noCache = ['.html', '.js', '.css', '.webmanifest', '.json'].includes(ext);
-  res.writeHead(200, {
+  const headers = {
     'Content-Type': type,
-    'Content-Length': stat.size,
     'Cache-Control': noCache ? 'no-cache' : 'public, max-age=3600',
     'X-Content-Type-Options': 'nosniff',
-  });
+    'Accept-Ranges': 'bytes',
+  };
+  // Range-запросы нужны для музыки (Safari и перемотка).
+  const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range || ''));
+  if (range && (range[1] || range[2])) {
+    let start;
+    let end;
+    if (range[1] === '') {
+      start = Math.max(0, stat.size - Number(range[2]));
+      end = stat.size - 1;
+    } else {
+      start = Number(range[1]);
+      end = range[2] === '' ? stat.size - 1 : Math.min(Number(range[2]), stat.size - 1);
+    }
+    if (start >= stat.size || start > end) {
+      res.writeHead(416, { 'Content-Range': `bytes */${stat.size}` });
+      res.end();
+      return true;
+    }
+    res.writeHead(206, { ...headers, 'Content-Range': `bytes ${start}-${end}/${stat.size}`, 'Content-Length': end - start + 1 });
+    if (req.method === 'HEAD') return res.end(), true;
+    fs.createReadStream(filePath, { start, end }).pipe(res);
+    return true;
+  }
+  res.writeHead(200, { ...headers, 'Content-Length': stat.size });
   if (req.method === 'HEAD') return res.end(), true;
   fs.createReadStream(filePath).pipe(res);
   return true;
@@ -1133,6 +1174,10 @@ function helpText(actor) {
       'banip <ip|hvid> <время> <причина> — бан по IP',
       'unbanip <ip> — снять бан по IP',
       'iplist — список банов по IP',
+      'hideboard <hvid> — скрыть игрока из лидербордов',
+      'showboard <hvid> — вернуть игрока в лидерборды',
+      'lbhidden — кто скрыт из лидербордов',
+      'audit [кол-во] — журнал команд админов',
     );
   } else {
     lines.push('', 'Модератор: kick/ban только игроков, бан до 7 дней; эвент только себе, локально, 10 минут, 1 раз в день.');
@@ -1405,6 +1450,27 @@ function execute(db, actor, line, ctx = {}) {
       delete db.ipBans[ip];
       return `Бан IP ${ip} снят`;
     }
+    case 'hideboard': {
+      const target = findUser(db, args[0]);
+      target.lbHidden = true;
+      return `Игрок ${target.hvid} скрыт из лидербордов`;
+    }
+    case 'showboard': {
+      const target = findUser(db, args[0]);
+      target.lbHidden = false;
+      return `Игрок ${target.hvid} снова виден в лидербордах`;
+    }
+    case 'lbhidden': {
+      const hidden = Object.values(db.users).filter((u) => u.lbHidden);
+      return hidden.length ? hidden.map((u) => `${u.hvid} · голда ${Math.trunc(u.gold)} · рекорд ${Math.trunc(u.best)}`).join('\n') : 'Скрытых игроков нет';
+    }
+    case 'audit': {
+      const count = clampInt(args[0], 1, 50, 15);
+      const list = (db.audit || []).slice(-count);
+      return list.length
+        ? list.map((e) => `${new Date(e.at).toISOString().replace('T', ' ').slice(0, 19)} · ${e.by} (${e.ip}) · ${e.line}`).join('\n')
+        : 'Журнал пуст';
+    }
     case 'iplist': {
       const now = Date.now();
       const list = Object.entries(db.ipBans || {}).filter(([, b]) => b.until > now);
@@ -1475,8 +1541,11 @@ __define('./src/api', function (module, exports, require, __dirname) {
 'use strict';
 const https = require('node:https');
 const os = require('node:os');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
 const { readJson, sendJson } = require('./src/http');
-const { ApiError } = require('./src/util');
+const { ApiError, randomId } = require('./src/util');
 const {
   createUser, createSession, publicProfile, resolveSession, auth, authStaff, checkBan,
   verifyPassword, setPassword: setUserPassword, touchClient, randomPassword, clientIp,
@@ -1588,16 +1657,96 @@ function countReq(n) {
   }
   reqRing[s % 60] += n;
 }
-// ---------- лимиты забега (подберите под вашу игру) ----------
-const RUN_LIMITS = {
-  minRunMs: 4000,
-  maxElapsedMs: 15 * 60000,
-  firstRunMs: 120000,
-  maxSpeed: 100, // дистанции в секунду (макс. скорость игры ~40, с бусиком x2)
-  goldPerDist: 0.1,
-  goldPerSec: 20, // золото в секунду с учётом способностей (ряды, линия, магнит)
-  goldFlat: 40,
+// ---------- серверный контроль забега ----------
+// Забег начинается запросом /api/run/start, а результат принимается только с его runId.
+// Сервер знает физику игры и считает максимум, который возможен за прошедшее время.
+const RUN = {
+  introMs: 1700, // вступление перед бегом (машет рукой и разворачивается)
+  maxRunMs: 3 * 3600 * 1000,
+  goldPerSec: 3.2, // максимум золота в секунду без способностей (с запасом)
 };
+// Способности, которые добавляют золото: перезарядка (сек) и максимум золота за одно включение.
+const ABILITY_BOUNDS = {
+  default_gold: { cd: 35, gold: 160 },
+  golda_gold: { cd: 30, gold: 70 },
+  man_gold: { cd: 35, gold: 190 },
+  putin: { cd: 35, gold: 30, ride: true },
+  putin_gold: { cd: 45, gold: 80, ride: true },
+  tomperl_gold: { cd: 30, gold: 45 },
+};
+/** Максимальная дистанция за `seconds` секунд бега: скорость растёт со счётом до потолка 2.2. */
+function maxDistanceFor(seconds, skinId) {
+  let score = 0;
+  const steps = Math.min(Math.ceil(seconds), 10800);
+  for (let i = 0; i < steps; i++) {
+    const speed = Math.min(0.55 + 0.0006 * score, 2.2);
+    const part = Math.min(1, seconds - i);
+    score += 18 * speed * part; // 60 кадров * 0.3 * скорость
+  }
+  const ride = ABILITY_BOUNDS[skinId] && ABILITY_BOUNDS[skinId].ride ? 1.35 : 1; // бусик: x2 скорость 5 сек
+  return Math.ceil(score * ride * 1.08 + 30);
+}
+/** Максимум золота за `seconds` секунд с учётом способности скина и множителя эвента. */
+function maxGoldFor(seconds, skinId, mult) {
+  const ability = ABILITY_BOUNDS[skinId];
+  const activations = ability ? Math.floor(seconds / ability.cd) + 1 : 0;
+  const base = RUN.goldPerSec * seconds + (ability ? activations * ability.gold : 0) + 15;
+  return Math.ceil(base * Math.max(1, mult));
+}
+// ---------- ограничение частоты запросов ----------
+const rateBuckets = new Map();
+function rateLimited(key, limit, windowMs) {
+  const now = Date.now();
+  let bucket = rateBuckets.get(key);
+  if (!bucket || now - bucket.start > windowMs) {
+    bucket = { start: now, count: 0 };
+    rateBuckets.set(key, bucket);
+  }
+  bucket.count += 1;
+  return bucket.count > limit;
+}
+setInterval(() => {
+  const now = Date.now();
+  for (const [key, bucket] of rateBuckets) if (now - bucket.start > 60000) rateBuckets.delete(key);
+}, 60000).unref();
+// ---------- лидерборд ----------
+let boardCache = { at: 0, gold: [], distance: [] };
+function buildBoards(db) {
+  const now = Date.now();
+  if (now - boardCache.at < 5000) return boardCache;
+  const eligible = Object.values(db.users).filter((u) => !u.lbHidden && !(u.bannedUntil && u.bannedUntil > now));
+  const make = (field) => eligible
+    .filter((u) => (u[field] || 0) > 0)
+    .sort((a, b) => (b[field] - a[field]) || ((a.createdAt || 0) - (b.createdAt || 0)))
+    .map((u) => ({ hvid: u.hvid, value: Math.trunc(u[field]), skin: u.skin || 'default' }));
+  boardCache = { at: now, gold: make('gold'), distance: make('best') };
+  return boardCache;
+}
+/** Анонимное имя для рейтинга: настоящий HVID (он же логин) игрокам не показывается. */
+function boardLabel(db, hvid) {
+  const hash = crypto.createHmac('sha256', String(db.meta.lbSalt || 'salt')).update(String(hvid)).digest('hex');
+  return `Игрок ${hash.slice(0, 4).toUpperCase()}`;
+}
+// ---------- музыка из папки assets/songs ----------
+const SONG_EXT = new Set(['.mp3', '.ogg', '.opus', '.wav', '.m4a', '.aac', '.flac', '.webm']);
+let musicCache = { at: 0, list: [] };
+function listMusic() {
+  const now = Date.now();
+  if (now - musicCache.at < 5000) return musicCache.list;
+  const dir = path.join(__dirname, '..', 'public', 'assets', 'songs');
+  let list = [];
+  try {
+    list = fs.readdirSync(dir, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && SONG_EXT.has(path.extname(entry.name).toLowerCase()))
+      .map((entry) => ({
+        file: entry.name,
+        name: path.basename(entry.name, path.extname(entry.name)).replace(/[_]+/g, ' ').trim() || entry.name,
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'ru', { numeric: true }));
+  } catch { /* папки songs ещё нет */ }
+  musicCache = { at: now, list };
+  return list;
+}
 function isPrivateIp(ip) {
   return !ip || ip === '::1' || ip.startsWith('127.') || ip.startsWith('10.') || ip.startsWith('192.168.')
     || /^172\.(1[6-9]|2\d|3[01])\./.test(ip) || ip.startsWith('fc') || ip.startsWith('fd') || ip.startsWith('100.64.');
@@ -1662,6 +1811,8 @@ function adminPlayerRow(user, now) {
     lastPing: user.lastPing | 0,
     pingAt: user.pingAt || 0,
     lastLoginAt: user.lastLoginAt || 0,
+    lbHidden: Boolean(user.lbHidden),
+    suspicion: user.suspicion | 0,
     hasPassword: Boolean(user.passwordHash),
     passwordChangedAt: user.passwordChangedAt || 0,
     skin: user.skin || 'default',
@@ -1700,6 +1851,14 @@ async function handle(req, res, url, db) {
     const ban = activeIpBan(db, clientIp(req));
     if (ban && !isAdminRequest(db, req)) {
       throw new ApiError(403, 'ip_banned', 'Ваш IP заблокирован', { until: ban.until, reason: ban.reason });
+    }
+  }
+  {
+    // Защита от флуда: лимит запросов на IP и на сессию.
+    const header = String(req.headers.authorization || '');
+    const token = header.toLowerCase().startsWith('bearer ') ? header.slice(7).trim() : '';
+    if (rateLimited(`ip:${clientIp(req)}`, 600, 10000) || (token && rateLimited(`tok:${token}`, 70, 10000))) {
+      throw new ApiError(429, 'rate_limited', 'Слишком много запросов. Подожди несколько секунд.');
     }
   }
   if (pathname === '/api/config' && method === 'GET') {
@@ -1839,22 +1998,31 @@ async function handle(req, res, url, db) {
     }
     return sendJson(res, 200, stateFor(db, user));
   }
+  if (pathname === '/api/run/start' && method === 'POST') {
+    const { user } = auth(db, req);
+    const now = Date.now();
+    if (user.run && now - user.run.startedAt < 1500) throw new ApiError(429, 'too_fast', 'Слишком быстро');
+    user.run = { id: randomId(8), startedAt: now, skin: user.skin || 'default', mult: Math.max(1, modifiers(db, user).gold) };
+    return sendJson(res, 200, { runId: user.run.id, serverNow: now });
+  }
   if (pathname === '/api/run/finish' && method === 'POST') {
     const { user } = auth(db, req);
     const body = await readJson(req);
+    const run = user.run;
+    if (!run || !body.runId || run.id !== String(body.runId)) {
+      throw new ApiError(409, 'run_required', 'Забег не найден на сервере. Обнови игру (Ctrl+F5) и попробуй снова.');
+    }
+    user.run = null; // runId одноразовый
     const now = Date.now();
-    const prev = user.lastRunAt || 0;
-    const since = prev ? now - prev : RUN_LIMITS.firstRunMs;
-    if (since < RUN_LIMITS.minRunMs) throw new ApiError(429, 'too_fast', 'Слишком быстро');
-    const elapsed = Math.min(since, RUN_LIMITS.maxElapsedMs);
-    const goldMult = Math.max(1, modifiers(db, user).gold);
-    const maxDist = Math.ceil((elapsed / 1000) * RUN_LIMITS.maxSpeed);
-    const maxGold = Math.ceil((maxDist * RUN_LIMITS.goldPerDist + (elapsed / 1000) * RUN_LIMITS.goldPerSec + RUN_LIMITS.goldFlat) * goldMult);
+    const elapsed = Math.max(0, Math.min(now - run.startedAt - RUN.introMs, RUN.maxRunMs)) / 1000;
+    const goldMult = Math.max(run.mult || 1, modifiers(db, user).gold);
+    const maxDist = maxDistanceFor(elapsed, run.skin);
+    const maxGold = maxGoldFor(elapsed, run.skin, goldMult);
     let distance = Math.max(0, Math.trunc(Number(body.distance) || 0));
     let gold = Math.max(0, Math.trunc(Number(body.gold) || 0));
     if (distance > maxDist || gold > maxGold) {
       user.suspicion = (user.suspicion | 0) + 1;
-      console.warn(`[cheat?] ${user.hvid} dist=${distance}/${maxDist} gold=${gold}/${maxGold} elapsed=${elapsed}ms`);
+      console.warn(`[cheat?] ${user.hvid} dist=${distance}/${maxDist} gold=${gold}/${maxGold} elapsed=${elapsed.toFixed(1)}s skin=${run.skin} strikes=${user.suspicion}`);
       distance = Math.min(distance, maxDist);
       gold = Math.min(gold, maxGold);
     }
@@ -1870,6 +2038,31 @@ async function handle(req, res, url, db) {
       addedGold: gold,
       addedDistance: distance,
     });
+  }
+  if (pathname === '/api/leaderboard' && method === 'GET') {
+    const { user } = auth(db, req);
+    const type = url.searchParams.get('type') === 'distance' ? 'distance' : 'gold';
+    const board = buildBoards(db)[type];
+    const staff = user.rank !== 'player';
+    const entries = board.slice(0, 50).map((entry, index) => ({
+      rank: index + 1,
+      name: entry.hvid === user.hvid ? 'Вы' : boardLabel(db, entry.hvid),
+      hvid: staff ? entry.hvid : undefined,
+      value: entry.value,
+      skin: entry.skin,
+      isMe: entry.hvid === user.hvid,
+    }));
+    const mine = board.findIndex((entry) => entry.hvid === user.hvid);
+    return sendJson(res, 200, {
+      type,
+      entries,
+      total: board.length,
+      me: { rank: mine >= 0 ? mine + 1 : null, value: Math.trunc(type === 'gold' ? user.gold : user.best), hidden: Boolean(user.lbHidden) },
+      updatedAt: Date.now(),
+    });
+  }
+  if (pathname === '/api/music' && method === 'GET') {
+    return sendJson(res, 200, { songs: listMusic() });
   }
   if (pathname === '/api/shop/buy' && method === 'POST') {
     const { user } = auth(db, req);
@@ -2025,6 +2218,9 @@ async function handle(req, res, url, db) {
     const body = await readJson(req);
     const line = String(body.line || '').slice(0, 500);
     const output = execute(db, user, line, { ip: clientIp(req) });
+    if (!Array.isArray(db.audit)) db.audit = [];
+    db.audit.push({ at: Date.now(), by: user.hvid, ip: clientIp(req), line: line.replace(/^(\s*setpassword\s+\S+\s+).*/i, '$1***').slice(0, 200) });
+    if (db.audit.length > 500) db.audit = db.audit.slice(-500);
     save(db);
     return sendJson(res, 200, { output, profile: publicProfile(user) });
   }
@@ -2033,7 +2229,11 @@ async function handle(req, res, url, db) {
   if (pathname === '/api/auth/bootstrap' && method === 'POST') {
     const body = await readJson(req);
     const secret = process.env.BOOTSTRAP_SECRET || '';
-    if (!secret || body.secret !== secret) throw new ApiError(403, 'forbidden', 'Неверный секрет');
+    const given = Buffer.from(String(body.secret || ''));
+    const wanted = Buffer.from(secret);
+    if (!secret || given.length !== wanted.length || !crypto.timingSafeEqual(given, wanted)) {
+      throw new ApiError(403, 'forbidden', 'Неверный секрет');
+    }
     const hvid = String(body.hvid || '').trim();
     const user = db.users[hvid];
     if (!user) throw new ApiError(404, 'no_user', 'Сначала создай аккаунт в игре');
@@ -2112,6 +2312,9 @@ const server = http.createServer(async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
   try {
     if (url.pathname.startsWith('/api/')) {
