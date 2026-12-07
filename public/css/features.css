@@ -1,0 +1,24 @@
+/* Лидерборд и музыка */
+.btn-leader { width: 100%; margin-top: 10px; background: linear-gradient(180deg, #ffe46b, #e49a00); color: #2a1a00; font-weight: 800; border: 0; }
+.lb-head-me { font-size: 13px; font-weight: 800; color: #ffd54a; min-width: 70px; text-align: right; }
+.lb-list { display: flex; flex-direction: column; gap: 6px; }
+.lb-row { display: grid; grid-template-columns: 38px 34px 1fr auto; align-items: center; gap: 8px; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 12px; padding: 8px 10px; }
+.lb-row.me { border-color: #ffd54a; background: rgba(255, 213, 74, 0.14); }
+.lb-row.medal-1 { background: rgba(255, 215, 0, 0.16); }
+.lb-row.medal-2 { background: rgba(200, 210, 225, 0.14); }
+.lb-row.medal-3 { background: rgba(205, 127, 50, 0.16); }
+.lb-rank { font-weight: 800; text-align: center; font-size: 16px; }
+.lb-skin { font-size: 22px; text-align: center; }
+.lb-name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lb-value { font-weight: 800; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.lb-value small { opacity: 0.6; font-weight: 600; }
+.lb-note { margin: 12px 4px 0; font-size: 14px; }
+.lb-note.small { font-size: 11px; opacity: 0.55; }
+.music-box { background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 14px; padding: 12px; margin: 12px 0; display: flex; flex-direction: column; gap: 10px; }
+.music-box h3 { margin: 0; font-size: 16px; }
+.music-select { width: 100%; padding: 10px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.18); background: #151a24; color: inherit; font-size: 15px; }
+.music-check { display: flex; align-items: center; gap: 8px; font-size: 15px; cursor: pointer; }
+.music-check input { width: 20px; height: 20px; }
+.music-volume { display: flex; align-items: center; gap: 10px; font-size: 14px; }
+.music-volume input { flex: 1; }
+.music-status { margin: 0; font-size: 12px; opacity: 0.7; }
