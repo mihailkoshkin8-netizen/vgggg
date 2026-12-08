@@ -1,5 +1,6 @@
 import { API } from '../net/api.js';
 import { bus } from '../core/bus.js';
+import { activeEvents } from '../core/state.js';
 import { notify } from '../ui/notifications.js';
 
 /**
@@ -27,7 +28,9 @@ const PLAYER_SPEED = 0.17; // скорость игрока (единиц за �
 const BOSS_HP = 100;
 const BOSS_BASE_SPEED = 0.105; // скорость босса в начале
 const BOSS_MAX_SPEED = 0.138; // скорость босса на последних процентах здоровья
-const DASH_MUL = 2.4; // во сколько раз рывок быстрее обычного шага
+const DASH_MUL = 1.7; // во сколько раз рывок быстрее обычного шага
+const DASH_CAP = PLAYER_SPEED * 1.15; // рывок не быстрее игрока больше чем на 15%
+const DASH_RAMP = 12; // кадров на разгон рывка (плавное ускорение)
 const BOSS_SCALE = 1.5;
 const CATCH_DIST = 1.25; // босс догнал игрока
 const PICKUP_DIST = 1.3; // слиток подобран
@@ -195,6 +198,7 @@ export class BossFight {
     this.bossT = 0;
     this.dashDir = { x: 0, z: 1 };
     this.dashCd = 190;
+    this.dashAge = 0;
     this.grace = 0;
     this.bossScale = 0.01;
     this.flash = 0;
@@ -522,7 +526,7 @@ export class BossFight {
       this.dashCd -= dt;
       if (this.dashCd <= 0 && dist > 3.5 && this.grace <= 0) {
         this.bossState = 'windup';
-        this.bossT = 38;
+        this.bossT = 46;
       }
     } else if (this.bossState === 'windup') {
       // Замах: босс краснеет и замирает, потом рывок по прямой.
@@ -534,10 +538,15 @@ export class BossFight {
         this.dashDir = { x: dx / dist, z: dz / dist };
         this.bossState = 'dash';
         this.bossT = 26;
+        this.dashAge = 0;
       }
     } else if (this.bossState === 'dash') {
-      b.x += this.dashDir.x * speed * DASH_MUL * dt;
-      b.z += this.dashDir.z * speed * DASH_MUL * dt;
+      // Рывок разгоняется плавно и не быстрее игрока больше чем на 15%.
+      this.dashAge += dt;
+      const ramp = ease(clamp(this.dashAge / DASH_RAMP, 0, 1));
+      const dashSpeed = speed + (Math.min(speed * DASH_MUL, DASH_CAP) - speed) * ramp;
+      b.x += this.dashDir.x * dashSpeed * dt;
+      b.z += this.dashDir.z * dashSpeed * dt;
       this.bossYaw = Math.atan2(this.dashDir.x, this.dashDir.z);
       this.bossMoving = 1.8;
       this.bossT -= dt;
@@ -860,6 +869,17 @@ export class BossFight {
 }
 
 // ---------------------------------------------------------------- подключение к Game без правки game.js
+/** Множитель метров от активного эвента «x2 метры» (kind: distance). */
+function distanceMult() {
+  let mult = 1;
+  try {
+    for (const event of activeEvents()) {
+      if (event.kind === 'distance') mult = Math.max(mult, Number(event.mult) || 1);
+    }
+  } catch { /* ignore */ }
+  return mult;
+}
+
 function startBoss(game) {
   game.boss = new BossFight(game);
   game.boss.start();
@@ -875,9 +895,11 @@ export function installBoss(Game) {
   const origTick = proto.tick;
   const origCan = proto.canControl;
   const origHalt = proto.halt;
+  const origEnd = proto.endRun;
 
   proto.startRun = function startRun(...args) {
     this.bossMode = getMode() === 'boss';
+    this.bonusScore = 0;
     bus.emit('game:start', { mode: this.bossMode ? 'boss' : 'run' });
     return origStart.apply(this, args);
   };
@@ -887,6 +909,7 @@ export function installBoss(Game) {
       this.boss.stop();
       this.boss = null;
     }
+    this.bonusScore = 0;
     return origReset.apply(this, args);
   };
 
@@ -895,13 +918,41 @@ export function installBoss(Game) {
     return origCan.apply(this, args);
   };
 
+  proto.endRun = function endRun(...args) {
+    // Метры от эвента «x2 метры» засчитываются в итоговый результат.
+    if (this._inTick && this.mode === 'play' && this.bonusScore) {
+      this.score += this.bonusScore;
+      this.bonusScore = 0;
+    }
+    return origEnd.apply(this, args);
+  };
+
   proto.tick = function tick(dt) {
     if (this.boss && this.boss.active) {
       this.abilityUi?.hide();
       if (this.mode === 'play') this.boss.update(dt);
       return;
     }
-    origTick.call(this, dt);
+    // Эвент «x2 метры»: скорость обычная (по «чистому» счёту), а в счёт идёт больше.
+    const mult = this.mode === 'play' ? distanceMult() : 1;
+    const track = this.mode === 'play' && (mult > 1 || this.bonusScore > 0);
+    let before = 0;
+    if (track) {
+      this.score -= this.bonusScore || 0;
+      before = this.score;
+    }
+    this._inTick = true;
+    try { origTick.call(this, dt); } finally { this._inTick = false; }
+    if (track && this.mode === 'play') {
+      const delta = this.score - before;
+      if (delta > 0 && mult > 1) this.bonusScore = (this.bonusScore || 0) + delta * (mult - 1);
+      this.score += this.bonusScore || 0;
+      const shown = Math.floor(this.score);
+      if (shown !== this.lastScore) {
+        this.lastScore = shown;
+        this.onScore?.(shown);
+      }
+    }
     if (this.bossMode && this.mode === 'play' && !this.intro && !this.boss && this.score >= BOSS_DISTANCE) {
       startBoss(this);
     }
