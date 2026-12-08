@@ -159,8 +159,8 @@ function knownSkin(db, id) {
 
 // ---- босс ----
 // Победа засчитывается, только если забег шёл достаточно долго (2000 м быстрее минуты не пробежать)
-// и бой длился не меньше 10 секунд.
-const BOSS = { minRunMs: 60000, minFightMs: 10000 };
+// и бой длился не меньше 10 секунд (с эвентом x2 метры 2000 м пробегаются быстрее, поэтому порог 45 секунд).
+const BOSS = { minRunMs: 45000, minFightMs: 10000 };
 
 function bossBoard(db, user) {
   const now = Date.now();
@@ -280,6 +280,22 @@ async function handle(req, res, url, db) {
   if (p === '/api/leaderboard' && req.method === 'GET' && url.searchParams.get('type') === 'boss') {
     if (!user) return sendJson(res, 401, { error: 'unauthorized', message: 'Нужен вход в аккаунт' }), true;
     return sendJson(res, 200, bossBoard(db, user)), true;
+  }
+
+  // ---- админка: количество побеждённых боссов ----
+  const killsRoute = /^\/api\/admin\/players\/(\d{6})\/bosskills$/.exec(p);
+  if (killsRoute && req.method === 'POST') {
+    if (!user || user.rank !== 'admin') return sendJson(res, 403, { error: 'forbidden', message: 'Недостаточно прав' }), true;
+    const target = db.users[killsRoute[1]];
+    if (!target) return sendJson(res, 404, { error: 'no_user', message: 'Игрок не найден' }), true;
+    const body = await readBody(req);
+    const kills = Math.trunc(Number(body.kills));
+    if (!Number.isFinite(kills) || kills < 0 || kills > 1000000) {
+      return sendJson(res, 400, { error: 'bad_kills', message: 'Число от 0 до 1 000 000' }), true;
+    }
+    target.bossKills = kills;
+    if (typeof db.__save === 'function') db.__save();
+    return sendJson(res, 200, { ok: true, kills }), true;
   }
 
   // ---- админка: выдать или забрать скин ----
