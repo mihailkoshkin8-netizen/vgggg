@@ -140,5 +140,9 @@ export const API = {
   setNick: (nick) => request('/api/profile/nick', { method: 'POST', body: { nick } }),
   appDownloads: () => request('/api/app/downloads', { auth: false }),
   adminPlayerExtra: (hvid) => request(`/api/admin/players/${encodeURIComponent(hvid)}/extra`),
+  bossStart: () => request('/api/boss/start', { method: 'POST', body: {} }),
+  bossWin: () => request('/api/boss/win', { method: 'POST', body: {} }),
+  bossMe: () => request('/api/boss/me'),
+  adminSkin: (hvid, skinId, action) => request(`/api/admin/players/${encodeURIComponent(hvid)}/skins`, { method: 'POST', body: { skinId, action } }),
   adminStopPlayerEvent: (hvid, eventId) => request(`/api/admin/players/${encodeURIComponent(hvid)}/events/${encodeURIComponent(eventId)}/stop`, { method: 'POST' }),
 };
