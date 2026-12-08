@@ -103,3 +103,6 @@ body.fx-boss #kumys, body.fx-boss .hud-left { display: none !important; }
 .fx-mini-res.great { color: #c4d62f; }
 .fx-mini-res.good { color: #ffb02e; }
 .fx-mini-res.bad { color: #ff7a6b; }
+
+.fx-kills { position: relative; }
+.fx-kills .stop-btn { margin-top: 4px; align-self: flex-start; }
