@@ -42,6 +42,7 @@ export function initLeaderboard({ show: showScreenFn, onBack } = {}) {
     <nav class="tabs" id="lbTabs">
       <button class="tab active" data-tab="gold">Голда</button>
       <button class="tab" data-tab="distance">Дистанция</button>
+      <button class="tab" data-tab="boss">Босс</button>
     </nav>
     <div class="page-body" id="lbBody"></div>`;
   (document.getElementById('app') || document.body).appendChild(section);
@@ -91,9 +92,9 @@ function skinEmoji(id) {
 }
 
 function valueHtml(type, value) {
-  return type === 'gold'
-    ? `${goldIcon(14)}${formatNumber(value)}`
-    : `${formatNumber(value)} <small>м</small>`;
+  if (type === 'gold') return `${goldIcon(14)}${formatNumber(value)}`;
+  if (type === 'boss') return `${formatNumber(value)} <small>поб.</small>`;
+  return `${formatNumber(value)} <small>м</small>`;
 }
 
 async function load(silent = false) {
@@ -130,13 +131,14 @@ function render(body, data) {
       </div>`;
   }).join('');
 
+  const hint = type === 'gold' ? 'накопите голду' : type === 'boss' ? 'победите Тимофея' : 'пробегите дистанцию';
   let footer;
   if (me.hidden) footer = '<p class="lb-note">🙈 Вы скрыты из лидерборда администратором.</p>';
   else if (me.rank) footer = `<p class="lb-note">Ваше место: <b>${me.rank}</b> из ${formatNumber(total)} · ${valueHtml(type, me.value)}</p>`;
-  else footer = `<p class="lb-note">Вас пока нет в рейтинге: ${type === 'gold' ? 'накопите голду' : 'пробегите дистанцию'}.</p>`;
+  else footer = `<p class="lb-note">Вас пока нет в рейтинге: ${hint}.</p>`;
 
   body.innerHTML = `
     <div class="lb-list">${rows || '<div class="players-empty">Пока никого нет.</div>'}</div>
     ${footer}
-    <p class="lb-note small">Имена скрыты: вместо HVID у каждого игрока случайный код. Обновляется каждые 15 секунд.</p>`;
+    <p class="lb-note small">Имена скрыты: вместо HVID у каждого игрока случайный код или его ник. Обновляется каждые 15 секунд.</p>`;
 }
