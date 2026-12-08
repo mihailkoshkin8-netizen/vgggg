@@ -153,6 +153,7 @@ const EVENTS = [
   { id: 'luck9999', kind: 'luck', mult: 9999, name: 'x9999 удача', emoji: '🍀', aliases: ['x9999luck', 'luckx9999', '9999luck', 'luck9999'] },
   { id: 'gold9999', kind: 'gold', mult: 9999, name: 'x9999 голда', emoji: '🪙', aliases: ['x9999gold', 'goldx9999', '9999gold', 'gold9999'] },
   { id: 'immunity', kind: 'immunity', mult: 1, name: 'Иммунитет', emoji: '🛡️', aliases: ['immunity', 'immune', 'иммунитет'] },
+  { id: 'dist2', kind: 'distance', mult: 2, name: 'x2 метры', emoji: '📏', aliases: ['x2dist', 'distx2', '2dist', 'dist2', 'x2distance', 'x2meters', 'x2метры', 'метры'] },
 ];
 const CASINO = {
   minBet: 1,
@@ -787,13 +788,15 @@ function modifiers(db, user, now = Date.now()) {
   let luck = 1;
   let snow = false;
   let immunity = false;
+  let distance = 1;
   for (const event of active) {
+    if (event.kind === 'distance') distance = Math.max(distance, event.mult);
     if (event.kind === 'gold') gold = Math.max(gold, event.mult);
     if (event.kind === 'luck') luck = Math.max(luck, event.mult);
     if (event.kind === 'snow') snow = true;
     if (event.kind === 'immunity') immunity = true;
   }
-  return { gold, luck, snow, immunity, active };
+  return { gold, luck, snow, immunity, distance, active };
 }
 function startEvent(db, actor, params) {
   const def = normalizeEventName(params.name);
@@ -2007,7 +2010,7 @@ async function handle(req, res, url, db) {
     const { user } = auth(db, req);
     const now = Date.now();
     if (user.run && now - user.run.startedAt < 1500) throw new ApiError(429, 'too_fast', 'Слишком быстро');
-    user.run = { id: randomId(8), startedAt: now, skin: user.skin || 'default', mult: Math.max(1, modifiers(db, user).gold) };
+    user.run = { id: randomId(8), startedAt: now, skin: user.skin || 'default', mult: Math.max(1, modifiers(db, user).gold), dist: Math.max(1, modifiers(db, user).distance) };
     return sendJson(res, 200, { runId: user.run.id, serverNow: now });
   }
   if (pathname === '/api/run/finish' && method === 'POST') {
@@ -2021,7 +2024,8 @@ async function handle(req, res, url, db) {
     const now = Date.now();
     const elapsed = Math.max(0, Math.min(now - run.startedAt - RUN.introMs, RUN.maxRunMs)) / 1000;
     const goldMult = Math.max(run.mult || 1, modifiers(db, user).gold);
-    const maxDist = maxDistanceFor(elapsed, run.skin);
+    const distMult = Math.max(1, run.dist || 1, modifiers(db, user).distance || 1);
+    const maxDist = Math.ceil(maxDistanceFor(elapsed, run.skin) * distMult);
     const maxGold = maxGoldFor(elapsed, run.skin, goldMult);
     let distance = Math.max(0, Math.trunc(Number(body.distance) || 0));
     let gold = Math.max(0, Math.trunc(Number(body.gold) || 0));
