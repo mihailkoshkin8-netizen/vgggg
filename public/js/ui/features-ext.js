@@ -236,7 +236,7 @@ function renderExtra(box, data) {
       <div><span>Ник</span><b>${escapeHtml(data.nick || '—')}</b></div>
       <div><span>Устройство регистрации</span><b>${escapeHtml(deviceLabel(data.regClient))}</b></div>
       <div><span>Устройство последнего захода</span><b>${escapeHtml(deviceLabel(data.lastClient))}</b></div>
-      <div><span>Побеждено боссов</span><b>${Number(data.bossKills) || 0}</b></div>
+      <div class="fx-kills"><span>Побеждено боссов</span><b>${Number(data.bossKills) || 0}</b><button class="stop-btn" type="button" data-fx-kills="${Number(data.bossKills) || 0}">Изменить</button></div>
     </div>
     <button class="player-action fx-skins-btn" type="button" data-fx-skins>🎽 Скины${skinUi.open ? ' ▴' : ' ▾'}</button>
     <div class="fx-skins ${skinUi.open ? '' : 'hidden'}">${skinUi.open ? skinsHtml(data) : ''}</div>
@@ -271,6 +271,24 @@ function injectPlayerExtra(body) {
     if (event.target.closest('[data-fx-skins]')) {
       skinUi.open = !skinUi.open;
       if (box.__data) renderExtra(box, box.__data);
+      return;
+    }
+    const kills = event.target.closest('[data-fx-kills]');
+    if (kills) {
+      const value = window.prompt('Сколько боссов победил игрок?', kills.dataset.fxKills);
+      if (value === null) return;
+      const number = Math.trunc(Number(value));
+      if (!Number.isFinite(number) || number < 0) {
+        notify('Нужно число от 0', 'error');
+        return;
+      }
+      try {
+        await API.adminBossKills(hvid, number);
+        notify(`Побеждено боссов: ${number}`, 'success');
+        await loadExtra(box, hvid);
+      } catch (error) {
+        notify(error.message || 'Не удалось изменить', 'error');
+      }
       return;
     }
     const pick = event.target.closest('[data-fx-skin]');
