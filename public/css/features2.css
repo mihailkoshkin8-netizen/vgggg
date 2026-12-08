@@ -29,3 +29,77 @@ a.fx-dl:hover { border-color: #ffd54a; background: rgba(255, 213, 74, 0.12); }
 .fx-grid span { font-size: 11px; opacity: 0.65; }
 .fx-grid b { font-size: 14px; word-break: break-word; }
 .fx-event { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; margin-bottom: 6px; border-radius: 10px; background: rgba(0, 0, 0, 0.2); font-size: 13px; }
+
+/* ===== Режимы игры: «Играть» + стрелка как одна кнопка ===== */
+.hidden.fx-skins, .fx-skins.hidden, .fx-mode-menu.hidden { display: none !important; }
+.fx-split { position: relative; display: flex; align-items: stretch; width: 100%; }
+.fx-split #btnPlay { flex: 1 1 auto; width: auto; border-radius: 16px 0 0 16px; margin: 0; }
+.fx-split .fx-arrow { flex: 0 0 58px; min-height: 62px; width: 58px; padding: 0; border-radius: 0 16px 16px 0; margin: 0; font-size: 22px; line-height: 1; border-left: 1px solid rgba(0, 0, 0, 0.3); }
+.fx-mode-tag { display: block; margin-top: 2px; font-size: 11px; letter-spacing: 0.1em; font-weight: 700; opacity: 0.75; }
+.fx-mode-menu { position: absolute; left: 0; right: 0; top: calc(100% + 8px); z-index: 12; display: flex; flex-direction: column; gap: 4px; padding: 6px; text-align: left; background: rgba(16, 21, 32, 0.98); border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 16px; box-shadow: 0 16px 36px rgba(0, 0, 0, 0.55); }
+.fx-mode-item { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 12px; border: 0; border-radius: 12px; background: transparent; color: #fff; text-align: left; cursor: pointer; }
+.fx-mode-item b { display: block; font-size: 15px; }
+.fx-mode-item small { display: block; font-size: 12px; opacity: 0.6; }
+.fx-mode-item i { margin-left: auto; font-style: normal; color: #ffd54a; font-weight: 900; }
+.fx-mode-item.active { background: rgba(255, 213, 74, 0.14); }
+.fx-mode-item:not(.locked):hover { background: rgba(255, 255, 255, 0.08); }
+.fx-mode-item.locked { opacity: 0.5; cursor: not-allowed; }
+.fx-mode-icon { font-size: 24px; width: 30px; text-align: center; }
+.fx-boss-stat { grid-column: 1 / -1; }
+#overScreen .panel-title.fx-win { color: #4be08d; }
+
+/* ===== Скины в карточке игрока ===== */
+.fx-skins-btn { margin: 12px 0 0; width: 100%; }
+.fx-skins { margin-top: 8px; }
+.fx-skin-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
+.fx-skin { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 6px; border-radius: 12px; color: #fff; cursor: pointer; text-align: center; border: 2px solid transparent; }
+.fx-skin b { font-size: 12px; }
+.fx-skin small { font-size: 10px; opacity: 0.75; }
+.fx-skin-emoji { font-size: 26px; }
+.fx-skin.owned { background: rgba(75, 224, 141, 0.16); border-color: rgba(75, 224, 141, 0.55); }
+.fx-skin.missing { background: rgba(255, 255, 255, 0.04); border-color: rgba(255, 255, 255, 0.1); opacity: 0.55; }
+.fx-skin.selected { border-color: #ffd54a; opacity: 1; box-shadow: 0 0 0 2px rgba(255, 213, 74, 0.3); }
+.fx-skin-action { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: rgba(0, 0, 0, 0.25); font-size: 13px; }
+
+/* ===== Бой с боссом: на экране только джойстик и полоска здоровья ===== */
+body.fx-boss #kumys, body.fx-boss .hud-left { display: none !important; }
+#fxBossUi { position: fixed; inset: 0; z-index: 19; pointer-events: none; }
+#fxJoyZone { position: fixed; inset: 0; z-index: 19; pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; }
+.fx-joy-base { position: fixed; width: 112px; height: 112px; margin: -56px 0 0 -56px; border-radius: 50%; background: rgba(255, 255, 255, 0.12); border: 2px solid rgba(255, 255, 255, 0.35); display: none; pointer-events: none; }
+.fx-joy-base.on { display: block; }
+.fx-joy-knob { position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; border-radius: 50%; background: rgba(255, 213, 74, 0.85); border: 2px solid #fff; transform: translate(-50%, -50%); }
+#fxBossHud { position: fixed; top: calc(10px + env(safe-area-inset-top, 0px)); left: 50%; transform: translateX(-50%); width: min(78vw, 420px); z-index: 21; pointer-events: none; text-align: center; color: #fff; text-shadow: 0 2px 4px #000; }
+.fx-bh-name { font-weight: 900; letter-spacing: 0.2em; font-size: 13px; margin-bottom: 4px; }
+.fx-bh-bar { position: relative; height: 20px; border-radius: 99px; background: rgba(0, 0, 0, 0.55); border: 2px solid rgba(255, 255, 255, 0.7); overflow: hidden; }
+.fx-bh-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #d4202c, #ff6a3d); transition: width 0.25s ease-out; }
+.fx-bh-txt { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 800; }
+.fx-bh-dmg { height: 26px; margin-top: 4px; font-size: 22px; font-weight: 900; opacity: 0; }
+.fx-bh-dmg.pop { animation: fx-dmg 0.9s ease-out; }
+.fx-bh-dmg.perfect { color: #4be08d; }
+.fx-bh-dmg.great { color: #b6ee4a; }
+.fx-bh-dmg.good { color: #ffd54a; }
+.fx-bh-dmg.bad { color: #ff7a6b; }
+@keyframes fx-dmg { 0% { opacity: 0; transform: translateY(8px) scale(0.8); } 20% { opacity: 1; transform: translateY(0) scale(1.15); } 100% { opacity: 0; transform: translateY(-10px) scale(1); } }
+#fxBossBanner { position: fixed; left: 0; right: 0; top: 36%; z-index: 22; text-align: center; pointer-events: none; font-size: clamp(34px, 11vw, 64px); font-weight: 900; letter-spacing: 0.12em; color: #ff4b4b; text-shadow: 0 4px 0 #000, 0 0 24px rgba(255, 60, 60, 0.7); animation: fx-banner 1.7s ease-out both; }
+#fxBossBanner.gone { display: none; }
+#fxBossBanner.win { color: #4be08d; text-shadow: 0 4px 0 #000, 0 0 24px rgba(75, 224, 141, 0.7); animation: none; opacity: 1; }
+@keyframes fx-banner { 0% { opacity: 0; transform: scale(1.6); } 25% { opacity: 1; transform: scale(1); } 80% { opacity: 1; } 100% { opacity: 0; } }
+#fxBossFlash { position: fixed; inset: 0; z-index: 23; background: #fff; pointer-events: none; animation: fx-flash 0.8s ease-out both; }
+@keyframes fx-flash { 0% { opacity: 1; } 100% { opacity: 0; } }
+
+/* мини-игра «останови полоску» */
+#fxMini { position: fixed; inset: 0; z-index: 24; touch-action: none; user-select: none; -webkit-user-select: none; display: flex; align-items: flex-end; justify-content: center; padding-bottom: calc(14vh + env(safe-area-inset-bottom, 0px)); }
+.fx-mini-card { width: min(92vw, 460px); padding: 14px 16px 12px; text-align: center; color: #fff; background: rgba(10, 13, 20, 0.82); border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 18px; backdrop-filter: blur(6px); }
+.fx-mini-title { font-size: 13px; font-weight: 800; letter-spacing: 0.04em; margin-bottom: 12px; }
+.fx-track { position: relative; height: 36px; border-radius: 10px; overflow: visible; }
+.fx-track i { position: absolute; top: 0; bottom: 0; border-radius: 6px; }
+.fx-track .z-bad { left: 0; right: 0; background: #a82d2d; }
+.fx-track .z-good { left: 31%; width: 38%; background: #e08a1e; }
+.fx-track .z-great { left: 40%; width: 20%; background: #c4d62f; }
+.fx-track .z-perfect { left: 46%; width: 8%; background: #2ee07a; }
+.fx-marker { position: absolute; top: -7px; width: 6px; height: 50px; margin-left: -3px; background: #fff; border-radius: 3px; box-shadow: 0 0 8px rgba(255, 255, 255, 0.9); left: 0; }
+.fx-mini-res { min-height: 26px; margin-top: 12px; font-size: 20px; font-weight: 900; }
+.fx-mini-res.perfect { color: #2ee07a; }
+.fx-mini-res.great { color: #c4d62f; }
+.fx-mini-res.good { color: #ffb02e; }
+.fx-mini-res.bad { color: #ff7a6b; }
