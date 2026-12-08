@@ -1,6 +1,7 @@
 import { CONFIG } from '../core/config.js';
 import { state } from '../core/state.js';
 import { bus } from '../core/bus.js';
+import { getClientInfo } from '../core/appinfo.js';
 
 export class ApiError extends Error {
   constructor(status, code, message, data) {
@@ -35,10 +36,21 @@ function url(path) {
   return `${CONFIG.api.base}${path}`;
 }
 
+/** Ссылка на скачивание приложения: platform = 'android' | 'windows'. */
+export function appDownloadUrl(platform) {
+  return url(`/api/app/download/${encodeURIComponent(platform)}`);
+}
+
 async function request(path, { method = 'GET', body = null, auth = true, timeout = CONFIG.api.timeout } = {}) {
   const headers = { Accept: 'application/json' };
   if (body !== null) headers['Content-Type'] = 'application/json';
   if (auth && state.token) headers.Authorization = `Bearer ${state.token}`;
+
+  // Паспорт клиента: сервер по нему отличает приложение от браузера и знает версию приложения.
+  const info = getClientInfo();
+  headers['X-Golda-Client'] = info.client;
+  headers['X-Golda-Platform'] = info.platform;
+  if (info.appVersion) headers['X-Golda-App-Version'] = info.appVersion;
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
@@ -76,6 +88,10 @@ async function request(path, { method = 'GET', body = null, auth = true, timeout
   const data = payload || {};
   if (response.status === 401) throw new AuthError(data.message);
   if (response.status === 403 && data.error === 'banned') throw new BanError(data);
+  if (response.status === 403 && data.error === 'app_outdated') {
+    bus.emit('server:app-outdated', data);
+    throw new ApiError(403, 'app_outdated', data.message || 'Обновите приложение', data);
+  }
   if (response.status === 403 && data.error === 'account_deleted') {
     bus.emit('server:deleted', data);
     throw new ApiError(403, 'account_deleted', data.message || 'Ваш аккаунт удалён', data);
@@ -119,4 +135,10 @@ export const API = {
   adminResetPassword: (hvid) => request(`/api/admin/players/${encodeURIComponent(hvid)}/reset-password`, { method: 'POST' }),
   promo: (code) => request('/api/promo/apply', { method: 'POST', body: { code } }),
   updates: (version) => request(`/api/updates/check?version=${encodeURIComponent(version)}`, { auth: false }),
+
+  // --- новые методы ---
+  setNick: (nick) => request('/api/profile/nick', { method: 'POST', body: { nick } }),
+  appDownloads: () => request('/api/app/downloads', { auth: false }),
+  adminPlayerExtra: (hvid) => request(`/api/admin/players/${encodeURIComponent(hvid)}/extra`),
+  adminStopPlayerEvent: (hvid, eventId) => request(`/api/admin/players/${encodeURIComponent(hvid)}/events/${encodeURIComponent(eventId)}/stop`, { method: 'POST' }),
 };
