@@ -144,5 +144,6 @@ export const API = {
   bossWin: () => request('/api/boss/win', { method: 'POST', body: {} }),
   bossMe: () => request('/api/boss/me'),
   adminSkin: (hvid, skinId, action) => request(`/api/admin/players/${encodeURIComponent(hvid)}/skins`, { method: 'POST', body: { skinId, action } }),
+  adminBossKills: (hvid, kills) => request(`/api/admin/players/${encodeURIComponent(hvid)}/bosskills`, { method: 'POST', body: { kills } }),
   adminStopPlayerEvent: (hvid, eventId) => request(`/api/admin/players/${encodeURIComponent(hvid)}/events/${encodeURIComponent(eventId)}/stop`, { method: 'POST' }),
 };
