@@ -13,6 +13,7 @@
  */
 const fs = require('node:fs');
 const path = require('node:path');
+const crypto = require('node:crypto');
 
 const APPS_DIR = path.join(__dirname, 'public', 'assets', 'apps');
 const APP_EXT = { android: '.apk', windows: '.exe' };
@@ -148,6 +149,44 @@ function localEventsOf(db, hvid) {
     .map((e) => ({ id: e.id, name: e.name, label: e.label, emoji: e.emoji, endsAt: e.endsAt, startedBy: e.startedBy || '' }));
 }
 
+// ---- скины ----
+const SKIN_IDS = ['default', 'default_gold', 'golda', 'golda_gold', 'man', 'man_gold', 'putin', 'putin_gold', 'tomperl', 'tomperl_gold'];
+function knownSkin(db, id) {
+  if (SKIN_IDS.includes(id)) return true;
+  if (!/^[a-z0-9_]{1,40}$/.test(id)) return false;
+  return Object.values(db.users).some((u) => Array.isArray(u.skins) && u.skins.includes(id));
+}
+
+// ---- босс ----
+// Победа засчитывается, только если забег шёл достаточно долго (2000 м быстрее минуты не пробежать)
+// и бой длился не меньше 10 секунд.
+const BOSS = { minRunMs: 60000, minFightMs: 10000 };
+
+function bossBoard(db, user) {
+  const now = Date.now();
+  const rows = Object.values(db.users)
+    .filter((u) => (u.bossKills | 0) > 0 && !u.lbHidden && !(u.bannedUntil && u.bannedUntil > now))
+    .sort((a, b) => ((b.bossKills | 0) - (a.bossKills | 0)) || ((a.createdAt || 0) - (b.createdAt || 0)));
+  const label = (hvid) => 'Игрок ' + crypto.createHmac('sha256', String(db.meta.lbSalt || 'salt')).update(String(hvid)).digest('hex').slice(0, 4).toUpperCase();
+  const staff = user.rank !== 'player';
+  const entries = rows.slice(0, 50).map((u, i) => ({
+    rank: i + 1,
+    name: u.hvid === user.hvid ? 'Вы' : (u.nick || label(u.hvid)),
+    hvid: staff ? u.hvid : undefined,
+    value: u.bossKills | 0,
+    skin: u.skin || 'default',
+    isMe: u.hvid === user.hvid,
+  }));
+  const mine = rows.findIndex((u) => u.hvid === user.hvid);
+  return {
+    type: 'boss',
+    entries,
+    total: rows.length,
+    me: { rank: mine >= 0 ? mine + 1 : null, value: user.bossKills | 0, hidden: Boolean(user.lbHidden) },
+    updatedAt: now,
+  };
+}
+
 function cleanNick(raw) {
   return String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim();
 }
@@ -207,6 +246,66 @@ async function handle(req, res, url, db) {
     return sendJson(res, 200, { ok: true, nick }), true;
   }
 
+  // ---- босс ----
+  if (p === '/api/boss/me' && req.method === 'GET') {
+    if (!user) return sendJson(res, 401, { error: 'unauthorized', message: 'Нужен вход в аккаунт' }), true;
+    return sendJson(res, 200, { kills: user.bossKills | 0 }), true;
+  }
+  if (p === '/api/boss/start' && req.method === 'POST') {
+    if (!user) return sendJson(res, 401, { error: 'unauthorized', message: 'Нужен вход в аккаунт' }), true;
+    const run = user.run;
+    if (!run) return sendJson(res, 409, { error: 'run_required', message: 'Забег не найден на сервере' }), true;
+    const now = Date.now();
+    if (now - run.startedAt < BOSS.minRunMs) user.suspicion = (user.suspicion | 0) + 1;
+    user.boss = { runId: run.id, at: now };
+    return sendJson(res, 200, { ok: true }), true;
+  }
+  if (p === '/api/boss/win' && req.method === 'POST') {
+    if (!user) return sendJson(res, 401, { error: 'unauthorized', message: 'Нужен вход в аккаунт' }), true;
+    const run = user.run;
+    const fight = user.boss;
+    const now = Date.now();
+    if (!run || !fight || fight.runId !== run.id
+        || fight.at - run.startedAt < BOSS.minRunMs || now - fight.at < BOSS.minFightMs) {
+      user.suspicion = (user.suspicion | 0) + 1;
+      user.boss = null;
+      return sendJson(res, 409, { error: 'boss_invalid', message: 'Победа не прошла проверку сервера' }), true;
+    }
+    user.boss = null;
+    user.bossKills = (user.bossKills | 0) + 1;
+    user.lastBossAt = now;
+    if (typeof db.__save === 'function') db.__save();
+    return sendJson(res, 200, { ok: true, kills: user.bossKills }), true;
+  }
+  if (p === '/api/leaderboard' && req.method === 'GET' && url.searchParams.get('type') === 'boss') {
+    if (!user) return sendJson(res, 401, { error: 'unauthorized', message: 'Нужен вход в аккаунт' }), true;
+    return sendJson(res, 200, bossBoard(db, user)), true;
+  }
+
+  // ---- админка: выдать или забрать скин ----
+  const skinRoute = /^\/api\/admin\/players\/(\d{6})\/skins$/.exec(p);
+  if (skinRoute && req.method === 'POST') {
+    if (!user || user.rank !== 'admin') return sendJson(res, 403, { error: 'forbidden', message: 'Недостаточно прав' }), true;
+    const target = db.users[skinRoute[1]];
+    if (!target) return sendJson(res, 404, { error: 'no_user', message: 'Игрок не найден' }), true;
+    const body = await readBody(req);
+    const skinId = String(body.skinId || '');
+    const action = String(body.action || '');
+    if (!knownSkin(db, skinId)) return sendJson(res, 400, { error: 'no_skin', message: 'Такого скина нет' }), true;
+    if (!Array.isArray(target.skins)) target.skins = ['default'];
+    if (action === 'give') {
+      if (!target.skins.includes(skinId)) target.skins.push(skinId);
+    } else if (action === 'take') {
+      if (skinId === 'default') return sendJson(res, 400, { error: 'bad_skin', message: 'Базовый скин забрать нельзя' }), true;
+      target.skins = target.skins.filter((id) => id !== skinId);
+      if (target.skin === skinId) target.skin = 'default';
+    } else {
+      return sendJson(res, 400, { error: 'bad_action', message: 'give или take' }), true;
+    }
+    if (typeof db.__save === 'function') db.__save();
+    return sendJson(res, 200, { ok: true, skins: target.skins, skin: target.skin || 'default' }), true;
+  }
+
   // ---- админка: доп. данные карточки игрока ----
   const extra = /^\/api\/admin\/players\/(\d{6})\/extra$/.exec(p);
   if (extra && req.method === 'GET') {
@@ -219,6 +318,9 @@ async function handle(req, res, url, db) {
       regClient: target.regClient || null,
       lastClient: target.lastClient || null,
       localEvents: localEventsOf(db, target.hvid),
+      bossKills: target.bossKills | 0,
+      skins: Array.isArray(target.skins) ? target.skins : [],
+      skin: target.skin || 'default',
       now: Date.now(),
     }), true;
   }
