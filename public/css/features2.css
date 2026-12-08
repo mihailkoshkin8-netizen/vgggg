@@ -1,0 +1,31 @@
+/* Ник, скачивание приложения, окно «Вход ограничен», карточка игрока */
+.fx-download-btn { position: fixed; right: 14px; bottom: 14px; z-index: 6; padding: 10px 14px; border: 0; border-radius: 12px; font-weight: 800; font-size: 14px; color: #2a1a00; background: linear-gradient(180deg, #ffe46b, #e49a00); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); cursor: pointer; }
+.fx-overlay { position: fixed; inset: 0; z-index: 9000; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(5, 8, 14, 0.78); }
+.fx-overlay.fx-solid { z-index: 9500; background: #0d1017; }
+.fx-card { width: min(92vw, 380px); max-height: 92vh; overflow: auto; padding: 22px 18px; text-align: center; color: #fff; background: #171c27; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 18px; display: flex; flex-direction: column; gap: 10px; }
+.fx-card h2 { margin: 0; font-size: 22px; }
+.fx-card p { margin: 0; font-size: 14px; line-height: 1.4; }
+.fx-icon { font-size: 44px; }
+.fx-muted { opacity: 0.7; font-size: 13px; }
+.fx-error { color: #ff9aa3; font-size: 13px; }
+.fx-choices { display: flex; flex-direction: column; gap: 8px; }
+.fx-choices.hidden { display: none; }
+.fx-dl { display: flex; flex-direction: column; gap: 2px; padding: 12px; border-radius: 12px; text-decoration: none; color: #fff; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.16); text-align: left; }
+.fx-dl b { font-size: 16px; }
+.fx-dl small { opacity: 0.65; font-size: 12px; }
+a.fx-dl:hover { border-color: #ffd54a; background: rgba(255, 213, 74, 0.12); }
+.fx-dl.disabled { opacity: 0.45; }
+.nick-box { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; padding: 12px; border-radius: 14px; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.1); }
+.nick-box label { font-size: 14px; font-weight: 700; }
+.nick-row { display: flex; gap: 8px; }
+.nick-row input { flex: 1; min-width: 0; padding: 10px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.18); background: #151a24; color: inherit; font-size: 15px; }
+.nick-note { margin: 0; font-size: 12px; opacity: 0.7; }
+.nick-note.ok { color: #4be08d; opacity: 1; }
+.nick-note.err { color: #ff9aa3; opacity: 1; }
+.fx-extra { margin: 12px 0; padding: 12px; border-radius: 14px; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.1); }
+.fx-extra h4 { margin: 12px 0 6px; font-size: 14px; }
+.fx-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.fx-grid > div { display: flex; flex-direction: column; gap: 2px; padding: 8px; border-radius: 10px; background: rgba(0, 0, 0, 0.2); }
+.fx-grid span { font-size: 11px; opacity: 0.65; }
+.fx-grid b { font-size: 14px; word-break: break-word; }
+.fx-event { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; margin-bottom: 6px; border-radius: 10px; background: rgba(0, 0, 0, 0.2); font-size: 13px; }
