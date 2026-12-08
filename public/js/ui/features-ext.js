@@ -6,6 +6,9 @@ import { API, appDownloadUrl } from '../net/api.js';
 import { Connection } from '../net/connection.js';
 import { getClientInfo } from '../core/appinfo.js';
 import { notify } from './notifications.js';
+import { CONFIG } from '../core/config.js';
+import { Game } from '../game/game.js';
+import { installBoss, getMode, setMode, BOSS_DISTANCE } from '../game/boss.js';
 
 /**
  * Новые функции:
@@ -193,6 +196,35 @@ function deviceLabel(info) {
   return `"${platform}" (${kind})`;
 }
 
+// ------------------------------------------------------------------ админка: скины игрока
+const skinUi = { open: false, selected: '' };
+
+function skinsHtml(data) {
+  const owned = new Set(data.skins || []);
+  const list = CONFIG.skins || [];
+  const cards = list.map((skin) => {
+    const has = owned.has(skin.id);
+    const classes = ['fx-skin', has ? 'owned' : 'missing', skinUi.selected === skin.id ? 'selected' : ''].join(' ');
+    return `<button class="${classes}" type="button" data-fx-skin="${escapeHtml(skin.id)}">
+      <span class="fx-skin-emoji">${escapeHtml(skin.preview || '🧍')}</span>
+      <b>${escapeHtml(skin.name)}</b>
+      <small>${has ? (data.skin === skin.id ? 'есть · надет' : 'есть у игрока') : 'нет у игрока'}</small>
+    </button>`;
+  }).join('');
+  const chosen = list.find((skin) => skin.id === skinUi.selected);
+  let action = '<p class="fx-muted">Нажми на скин, чтобы выбрать его.</p>';
+  if (chosen) {
+    const has = owned.has(chosen.id);
+    action = `<div class="fx-skin-action">
+      <span><b>${escapeHtml(chosen.name)}</b> · ${has ? 'есть у игрока' : 'нет у игрока'}</span>
+      ${has
+        ? `<button class="player-action danger" type="button" data-fx-skin-act="take">Забрать</button>`
+        : `<button class="player-action" type="button" data-fx-skin-act="give">Выдать</button>`}
+    </div>`;
+  }
+  return `<div class="fx-skin-grid">${cards || '<p class="fx-muted">Список скинов не загрузился.</p>'}</div>${action}`;
+}
+
 function renderExtra(box, data) {
   const events = (data.localEvents || []).map((event) => `
     <div class="fx-event">
@@ -204,7 +236,10 @@ function renderExtra(box, data) {
       <div><span>Ник</span><b>${escapeHtml(data.nick || '—')}</b></div>
       <div><span>Устройство регистрации</span><b>${escapeHtml(deviceLabel(data.regClient))}</b></div>
       <div><span>Устройство последнего захода</span><b>${escapeHtml(deviceLabel(data.lastClient))}</b></div>
+      <div><span>Побеждено боссов</span><b>${Number(data.bossKills) || 0}</b></div>
     </div>
+    <button class="player-action fx-skins-btn" type="button" data-fx-skins>🎽 Скины${skinUi.open ? ' ▴' : ' ▾'}</button>
+    <div class="fx-skins ${skinUi.open ? '' : 'hidden'}">${skinUi.open ? skinsHtml(data) : ''}</div>
     <h4>Локальные эвенты игрока</h4>
     ${events || '<p class="fx-muted">Локальных эвентов нет.</p>'}`;
 }
@@ -212,6 +247,7 @@ function renderExtra(box, data) {
 async function loadExtra(box, hvid) {
   try {
     const data = await API.adminPlayerExtra(hvid);
+    box.__data = data;
     if (box.isConnected) renderExtra(box, data);
   } catch (error) {
     if (box.isConnected) box.innerHTML = `<p class="fx-error">${escapeHtml(error.message || 'Не удалось загрузить данные')}</p>`;
@@ -232,6 +268,31 @@ function injectPlayerExtra(body) {
   else detail.prepend(box);
 
   box.addEventListener('click', async (event) => {
+    if (event.target.closest('[data-fx-skins]')) {
+      skinUi.open = !skinUi.open;
+      if (box.__data) renderExtra(box, box.__data);
+      return;
+    }
+    const pick = event.target.closest('[data-fx-skin]');
+    if (pick) {
+      skinUi.selected = pick.dataset.fxSkin;
+      if (box.__data) renderExtra(box, box.__data);
+      return;
+    }
+    const act = event.target.closest('[data-fx-skin-act]');
+    if (act && skinUi.selected) {
+      act.disabled = true;
+      const give = act.dataset.fxSkinAct === 'give';
+      try {
+        await API.adminSkin(hvid, skinUi.selected, give ? 'give' : 'take');
+        notify(give ? 'Скин выдан' : 'Скин забран', 'success');
+        await loadExtra(box, hvid);
+      } catch (error) {
+        act.disabled = false;
+        notify(error.message || 'Не удалось изменить скин', 'error');
+      }
+      return;
+    }
     const button = event.target.closest('[data-fx-stop]');
     if (!button) return;
     button.disabled = true;
@@ -253,13 +314,120 @@ function initAdminExtras() {
   new MutationObserver(() => injectPlayerExtra(body)).observe(body, { childList: true });
 }
 
+// ------------------------------------------------------------------ выбор режима рядом с кнопкой «Играть»
+const MODES = {
+  run: { title: 'Бег', desc: 'Простой бесконечный забег', icon: '🏃' },
+  boss: { title: 'Босс', desc: `Добеги до ${BOSS_DISTANCE} м и сразись с Тимофеем`, icon: '👹' },
+};
+
+function paintPlayLabel() {
+  const play = $('#btnPlay');
+  if (!play) return;
+  const mode = MODES[getMode()] || MODES.run;
+  play.innerHTML = `▶ ИГРАТЬ<span class="fx-mode-tag">${mode.icon} ${mode.title}</span>`;
+}
+
+function initModeSelector() {
+  const play = $('#btnPlay');
+  if (!play || document.getElementById('btnMode')) return;
+  const wrap = document.createElement('div');
+  wrap.id = 'fxSplit';
+  wrap.className = 'fx-split';
+  play.parentNode.insertBefore(wrap, play);
+  wrap.appendChild(play);
+
+  const arrow = document.createElement('button');
+  arrow.id = 'btnMode';
+  arrow.type = 'button';
+  arrow.className = 'btn btn-primary fx-arrow';
+  arrow.setAttribute('aria-label', 'Выбрать режим');
+  arrow.textContent = '▾';
+  wrap.appendChild(arrow);
+
+  const menu = document.createElement('div');
+  menu.id = 'fxModeMenu';
+  menu.className = 'fx-mode-menu hidden';
+  wrap.appendChild(menu);
+
+  const renderMenu = () => {
+    const current = getMode();
+    menu.innerHTML = Object.entries(MODES).map(([id, mode]) => `
+      <button type="button" class="fx-mode-item ${id === current ? 'active' : ''}" data-mode="${id}">
+        <span class="fx-mode-icon">${mode.icon}</span>
+        <span><b>${mode.title}</b><small>${escapeHtml(mode.desc)}</small></span>
+        ${id === current ? '<i>✓</i>' : ''}
+      </button>`).join('') + `
+      <button type="button" class="fx-mode-item locked" disabled>
+        <span class="fx-mode-icon">🔒</span>
+        <span><b>Мультиплеер</b><small>Скоро</small></span>
+      </button>`;
+  };
+  renderMenu();
+  paintPlayLabel();
+
+  arrow.addEventListener('click', (event) => {
+    event.stopPropagation();
+    renderMenu();
+    menu.classList.toggle('hidden');
+  });
+  menu.addEventListener('click', (event) => {
+    event.stopPropagation();
+    const item = event.target.closest('[data-mode]');
+    if (!item) return;
+    setMode(item.dataset.mode);
+    paintPlayLabel();
+    menu.classList.add('hidden');
+  });
+  document.addEventListener('click', () => menu.classList.add('hidden'));
+}
+
+// ------------------------------------------------------------------ счётчик побеждённых боссов
+let killsAt = 0;
+
+function setKills(value) {
+  const node = document.getElementById('fxBossKills');
+  if (node) node.textContent = String(Number(value) || 0);
+}
+
+function refreshKills(force = false) {
+  const now = Date.now();
+  if (!force && now - killsAt < 30000) return;
+  killsAt = now;
+  API.bossMe().then((result) => setKills(result.kills)).catch(() => {});
+}
+
+function initBossCounter() {
+  const stats = document.querySelector('#menuScreen .menu-stats');
+  if (!stats || document.getElementById('fxBossKills')) return;
+  const card = document.createElement('div');
+  card.className = 'stat fx-boss-stat';
+  card.innerHTML = '<span class="stat-label">Побеждено боссов</span><span class="stat-value" id="fxBossKills">0</span>';
+  stats.appendChild(card);
+  bus.on('sync', () => refreshKills());
+  bus.on('boss:kills', (kills) => { killsAt = Date.now(); setKills(kills); });
+}
+
+// ------------------------------------------------------------------ заголовок экрана итога
+function setOverTitle(win) {
+  const title = document.querySelector('#overScreen .panel-title');
+  if (!title) return;
+  title.textContent = win ? 'Тимофей побеждён' : 'Тимофей догнал';
+  title.classList.toggle('danger', !win);
+  title.classList.toggle('fx-win', win);
+}
+
 // ------------------------------------------------------------------ запуск
 function init() {
   ensureCss();
+  installBoss(Game);
   initNick();
   initDownloadButton();
   initAdminExtras();
+  initModeSelector();
+  initBossCounter();
 }
 
 bus.on('server:app-outdated', showOutdated);
+bus.on('game:start', () => setOverTitle(false));
+bus.on('boss:over', ({ win } = {}) => setOverTitle(Boolean(win)));
 init();
