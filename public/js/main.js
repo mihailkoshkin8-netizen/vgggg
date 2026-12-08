@@ -20,7 +20,8 @@ import { initEventIcons } from './ui/event-icons.js';
 import { initGoldIcons } from './ui/gold-icon.js';
 import { ensurePassword } from './ui/password.js';
 import { notify } from './ui/notifications.js';
-import { bindBanButton, showBan, fatal, isFatal } from './ui/fatal.js';
+import { bindBanButton, showBan, fatal, isFatal } from './ui/fatal.js'
+import './ui/features-ext.js';;
 
 let booted = false;
 
