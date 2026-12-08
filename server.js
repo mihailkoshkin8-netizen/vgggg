@@ -5,6 +5,7 @@
  * ============================================================ */
 const path = require('node:path');
 const __nativeRequire = require;
+const FEATURES = __nativeRequire('./features-server.js');
 const __modules = Object.create(null);
 const __cache = Object.create(null);
 function __define(id, factory) {
@@ -519,6 +520,7 @@ function createSession(db, user) {
 }
 function publicProfile(user) {
   return {
+    nick: user.nick || '',
     hvid: user.hvid,
     rank: user.rank,
     gold: Math.trunc(user.gold),
@@ -1178,6 +1180,7 @@ function helpText(actor) {
       'showboard <hvid> — вернуть игрока в лидерборды',
       'lbhidden — кто скрыт из лидербордов',
       'audit [кол-во] — журнал команд админов',
+      'appupdate <версия> — пускать в игру только приложение этой версии (appupdate off — снять)',
     );
   } else {
     lines.push('', 'Модератор: kick/ban только игроков, бан до 7 дней; эвент только себе, локально, 10 минут, 1 раз в день.');
@@ -1366,6 +1369,8 @@ function cmdBanIp(db, actor, args, ctx) {
 }
 function execute(db, actor, line, ctx = {}) {
   if (rankLevel(actor.rank) < 1) throw new ApiError(403, 'forbidden', 'Команды доступны только модераторам и админам');
+  const featureResult = FEATURES.command(db, actor, line);
+  if (featureResult !== undefined) return featureResult;
   const tokens = tokenize(line);
   if (!tokens.length) throw new ApiError(400, 'empty', 'Пустая команда');
   const command = tokens[0].toLowerCase();
@@ -2046,7 +2051,7 @@ async function handle(req, res, url, db) {
     const staff = user.rank !== 'player';
     const entries = board.slice(0, 50).map((entry, index) => ({
       rank: index + 1,
-      name: entry.hvid === user.hvid ? 'Вы' : boardLabel(db, entry.hvid),
+      name: entry.hvid === user.hvid ? 'Вы' : ((db.users[entry.hvid] && db.users[entry.hvid].nick) || boardLabel(db, entry.hvid)),
       hvid: staff ? entry.hvid : undefined,
       value: entry.value,
       skin: entry.skin,
@@ -2317,6 +2322,7 @@ const server = http.createServer(async (req, res) => {
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
   try {
+    if (await FEATURES.handle(req, res, url, db)) return;
     if (url.pathname.startsWith('/api/')) {
       await handle(req, res, url, db);
       return;
